@@ -109,6 +109,31 @@ def respond(method, path, headers, raw):
         record = {"object": expected["key"].split(".")[0], "attributes": {"id": 7}}
         return 200, {"object": "list", "data": [record]} if expected["list"] else record
     assert method == "GET"
+    url = urlsplit(path)
+    if url.path == "/test/api/application/users":
+        return 200, {
+            "data": [
+                {
+                    "attributes": {
+                        "username": "player",
+                        "external_id": "panel-7",
+                        "id": 7,
+                    }
+                },
+                {"attributes": {"username": "local", "external_id": None, "id": 8}},
+                {"attributes": {"username": "empty", "external_id": "", "id": 9}},
+            ]
+        }
+    if url.path == "/test/api/client/account/api-keys":
+        return 200, {
+            "data": [
+                {"attributes": {"identifier": "key-one", "description": "First key"}},
+                {"attributes": {"identifier": "key-two", "description": None}},
+                {"attributes": {"identifier": "key-three", "description": " "}},
+            ]
+        }
+    if url.path.endswith("/files/list"):
+        return 200, {"data": [{"attributes": {"name": "game 1.zip", "size": 42}}]}
     row = {
         "attributes": {
             "id": 7,
@@ -186,6 +211,7 @@ def exercise(call):
         scopes=["flows:write", "credentials:read"],
     )["token"]
     other = None
+    user_flow = None
     for surface, key in keys.items():
         kind = next(k for k in plugin["kinds"] if f".pelican.{surface}@" in k)
         recipe = next(
@@ -221,8 +247,13 @@ def exercise(call):
             }
             if field == "event":
                 parents["scope"] = "server"
-            if field == "filenamePick":
-                parents["directory"] = "/logs"
+            directories = {
+                "filenamePick": "directory",
+                "location": "copyDirectory",
+                "file": "root",
+            }
+            if field in directories:
+                parents[directories[field]] = "/logs"
             lookup = {
                 "kind": kind,
                 "flowId": flow["id"],
@@ -235,8 +266,26 @@ def exercise(call):
             assert urlsplit(calls[-1][1]).path == "/test" + d["path"].format(**parents)
             if field == "event":
                 assert calls[-1][1].endswith("?scope=server")
-            if field == "filenamePick":
+            if field in directories:
                 assert calls[-1][1].endswith("?directory=%2Flogs")
+                assert reply["choices"][0]["value"] == "game 1.zip"
+                without_directory = call(
+                    "PluginService/LookupPluginChoices",
+                    **dict(lookup, parents={"serverUuid": UUID}),
+                )
+                assert calls[-1][1].endswith("/files/list")
+                assert without_directory["choices"] == reply["choices"]
+            if field == "userExternalId":
+                assert calls[-1][1].endswith("/users?page=1&per_page=25")
+                assert [(c["label"], c["value"]) for c in reply["choices"]] == [
+                    ("player", "panel-7")
+                ]
+            if field == "identifier":
+                assert [(c["label"], c["value"]) for c in reply["choices"]] == [
+                    ("First key", "key-one"),
+                    ("key-two", "key-two"),
+                    ("key-three", "key-three"),
+                ]
         print(surface, len(schema["lookups"]), "lookup projections passed")
         if surface == "client":
             mcp_lookup(call, token, kind, account, flow["id"])
@@ -252,6 +301,32 @@ def exercise(call):
             mcp_lookup(call, token, kind, account, flow["id"], revoked=True)
         assert len(calls) == before
         call("PluginService/SetPluginActivation", **activation, operations=grants)
+        if surface == "application" and args.ui:
+            draft = call("FlowService/CreateFlow", name="External IDs")["flow"]
+            start = draft["nodes"][0]
+            config = {
+                "resource": "user",
+                "operation": "user.getByExternalId",
+                "credential": account,
+            }
+            draft.update(
+                nodes=[
+                    start,
+                    {
+                        "id": "step",
+                        "type": kind,
+                        "x": 300,
+                        "configJson": json.dumps(config),
+                    },
+                ],
+                edges=[{"from": start["id"], "to": "step"}],
+            )
+            user_flow = call(
+                "FlowService/SaveFlow",
+                flow=draft,
+                expectedDraftVersion=draft["draftVersion"],
+            )["flow"]["id"]
+            assert len(calls) == before
         if surface == "client":
             config = {
                 "resource": "server",
@@ -285,7 +360,13 @@ def exercise(call):
             if args.ui:
                 from inspectors import check
 
-                check(call.url, flow["id"], args.dist or root / "admin-ui/dist", calls)
+                check(
+                    call.url,
+                    flow["id"],
+                    user_flow,
+                    args.dist or root / "admin-ui/dist",
+                    calls,
+                )
         count = 0
         for row in map(json.loads, Path("wire.jsonl").read_text().splitlines()):
             if row["api"] != surface or (

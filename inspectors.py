@@ -6,7 +6,7 @@ import cutover
 from playwright.sync_api import expect, sync_playwright
 
 
-def check(url, flow, dist, calls):
+def check(url, flow, user_flow, dist, calls):
     dist = dist.resolve()
     assert (dist / "index.html").is_file()
     before = len(calls)
@@ -103,6 +103,36 @@ def check(url, flow, dist, calls):
         expect(backup).to_have_value("10d7ae03-8fe1-4bdb-93a4-f822c9639c30")
         expect(operation).to_have_text("Restore")
         assert len(calls) == before + 2
+        choose("Resource", "File")
+        for action, parent, field in (
+            ("Copy", "Source directory", "Source file"),
+            ("Decompress", "Root", "Archive file"),
+        ):
+            choose("Operation", action)
+            page.get_by_role("textbox", name=parent, exact=True).fill("/logs")
+            button("Look up " + field).click()
+            page.get_by_role("button", name="game 1.zip").first.click()
+            expect(page.get_by_role("textbox", name=field, exact=True)).to_have_value(
+                "game 1.zip"
+            )
+            assert calls[-1][1].endswith("/files/list?directory=%2Flogs")
+        assert len(calls) == before + 4
+        page.goto(url + "/flows/" + user_flow)
+        node.dblclick()
+        expect(button("Look up User external ID")).to_be_visible()
+        assert len(calls) == before + 4
+        button("Look up User external ID").click()
+        page.get_by_role("button", name="player").first.click()
+        expect(
+            page.get_by_role("textbox", name="User external ID", exact=True)
+        ).to_have_value("panel-7")
+        choose("Resource", "Server")
+        choose("Operation", "Get by external ID")
+        expect(
+            page.get_by_role("textbox", name="Server external ID", exact=True)
+        ).to_have_value("")
+        expect(button("Look up Server external ID")).to_have_count(0)
+        assert len(calls) == before + 5
         browser.close()
         print(
             "Both inspectors: keyboard, mappings, dependent actions, confirmation, parent changes and reopen passed"

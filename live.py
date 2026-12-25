@@ -21,7 +21,7 @@ $app=require "bootstrap/app.php";
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 """
 INIT = r"""
-$user=App\Models\User::create(["username"=>"fixture","email"=>"fixture@example.org","password"=>bcrypt(Illuminate\Support\Str::random())]);
+$user=App\Models\User::create(["username"=>"fixture","external_id"=>"panel-7","email"=>"fixture@example.org","password"=>bcrypt(Illuminate\Support\Str::random())]);
 $user->assignRole(App\Models\Role::getRootAdmin());
 foreach (["application"=>App\Models\ApiKey::TYPE_APPLICATION,"client"=>App\Models\ApiKey::TYPE_ACCOUNT] as $api=>$type) {
     $key=app(App\Services\Api\KeyCreationService::class)->setKeyType($type)->handle([
@@ -228,7 +228,16 @@ def run():
         )
         call("application", "node.delete", nodeId=node_id, confirm="node.delete")
         assert call("application", "node.list") == []
-        assert call("application", "user.list")[0]["username"] == "fixture"
+        user = call("application", "user.list")[0]
+        assert user["username"] == "fixture" and user["external_id"] == "panel-7"
+        assert (
+            call(
+                "application",
+                "user.getByExternalId",
+                userExternalId=user["external_id"],
+            )[0]["id"]
+            == user["id"]
+        )
         assert call("application", "role.list")
         assert call("application", "webhook.listTypes")[0]["id"]
         assert call("application", "webhook.listEvents", scope="server")[0]["event"]

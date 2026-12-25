@@ -1,13 +1,33 @@
 # <img src="icons/pelican.svg" width="32" height="32" alt=""> Pelican Panel for Wormation
 
-**Local preview · 0.2.0.** Two nodes under **Integrations** connect to your
+**Local preview · 0.3.0.** Two nodes under **Integrations** connect to your
 Pelican Panel. The [operation matrix](OPERATIONS.md) lists all 154 routes in
 stock Panel 1.0.1. This preview offers 79 of 85 Application operations and
 59 of 69 Client operations. Use disposable resources with nonsecret data.
 Release is blocked pending protected handling of 16 operations, comparison
 with the requested installation and further live verification.
 
-## Result fields in 0.2.0
+## Lookup changes in 0.3.0
+
+- **Application → User → Get by External ID:** select a username to store
+  its external ID. Users without an external ID are skipped. Approve
+  `choices:userExternalId` for a paged read of `/api/application/users`.
+- **Client → File → Copy:** set **Source directory** and look up **Source file**,
+  or leave the directory unset and enter a path. Copy joins the directory
+  and name once. **Decompress** looks up **Archive file** in **Root** and
+  sends the two values separately. Approve `choices:location` and `choices:file`
+  individually. Both read directory listings only. Choose a file of the
+  correct type; the listing can include folders and non-archives.
+- **Client → API key → Delete:** keys without a description are listed by
+  their identifier. Check the identifier before confirming deletion.
+
+**Upgrading User → Get by External ID:** reselect the user or move your
+existing value or expression from `externalId` to `userExternalId`. The old
+field is now reserved for servers. A missing user ID stops execution before
+dispatch. This applies immediately to development links. Flows pinned to
+older installed versions retain their existing fields.
+
+## Result fields since 0.2.0
 
 Both APIs return the contents of each Pelican record's `attributes` as the
 workflow item. For example, **Node → List** returns one item per node:
@@ -77,10 +97,13 @@ Manual values and expressions work without a lookup grant.
 
 Use the full **Server UUID** in Client. For example, after **Server → List**,
 map `{{ $json.uuid }}` into it. Application uses numeric server
-IDs. Enter one directly or map `{{ $json.id }}` from a reviewed
-Application list. Application server responses can contain environment data,
-so there is no server picker there. Webhook IDs are manual for the same
-reason: the source can expose private delivery settings. To select a role
+IDs. Enter one directly or filter a reviewed **Application → Server → List**
+to the intended server and map `{{ $json.id }}`. For **Get by External ID**
+use `{{ $json.external_id }}` when set. From a Client server record on the
+same Panel, `{{ $json.internal_id }}` supplies the numeric Application ID.
+Pelican 1.0.1 includes environment values in Application server lists, so
+both Application server identifiers stay manual or mapped. Webhook IDs
+are manual because the source can expose private delivery settings. To select a role
 or event use the single picker **or** a JSON array, never both.
 
 In MCP, describe the node with its resource and operation first. Ask the
@@ -185,7 +208,7 @@ sh build.sh
 wasm-tools component wit plugin.wasm
 uv run plugin_lab.py manifest
 uv run plugin_lab.py test cases.py
-bundle=pelican-0.2.0.wormation-plugin
+bundle=pelican-0.3.0.wormation-plugin
 "$WORMATION_SERVER" plugin pack --manifest manifest.toml --component plugin.wasm --output "$bundle"
 python3 verify.py "$bundle"
 ```

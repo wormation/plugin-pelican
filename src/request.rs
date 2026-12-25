@@ -39,6 +39,16 @@ fn valid_segment(s: &str) -> bool {
         && !s.chars().any(char::is_control)
 }
 
+fn file_path(directory: &str, name: String) -> Result<String, String> {
+    if directory.is_empty() {
+        return Ok(name);
+    }
+    if !valid_segment(&name) {
+        return Err("Choose a single file name relative to the selected directory".into());
+    }
+    Ok(format!("{}/{name}", directory.trim_end_matches('/')))
+}
+
 fn encode(s: &str) -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -366,6 +376,9 @@ impl Action<'_> {
                 }
                 None if name == "page" => json!(1),
                 None if name == "perPage" => json!(25),
+                None if name == "userExternalId" && self.config.get("externalId").is_some() => {
+                    return Err("Re-enter or map the User external ID in its new field".into());
+                }
                 None if field[4] == true => return Err(format!("Missing {name}")),
                 None => continue,
             };
@@ -376,7 +389,7 @@ impl Action<'_> {
                 .unwrap_or_else(|| value.to_string());
             match field[1].as_str().unwrap() {
                 "path" => req.url = req.url.replace(&format!("{{{wire}}}"), &encode(&text)),
-                "local" if name == "directory" => directory = text,
+                "local" if wire == "directory" => directory = text,
                 "query" => {
                     if name == "page" {
                         req.page = value.as_u64().unwrap()
@@ -398,14 +411,8 @@ impl Action<'_> {
                         if value == true {
                             req.query.push((wire.into(), "0".into()))
                         }
-                    } else if name == "filenamePick" && !directory.is_empty() {
-                        if !valid_segment(&text) {
-                            return Err("Choose a filename relative to Directory".into());
-                        }
-                        req.query.push((
-                            wire.into(),
-                            format!("{}/{}", directory.trim_end_matches('/'), text),
-                        ))
+                    } else if name == "filenamePick" {
+                        req.query.push((wire.into(), file_path(&directory, text)?))
                     } else {
                         req.query.push((wire.into(), text))
                     }
@@ -421,7 +428,11 @@ impl Action<'_> {
                     if body.get(wire).is_some() {
                         return Err(format!("Choose a single value or enter {wire}"));
                     }
-                    body[wire] = value;
+                    body[wire] = if self.key == "file.copy" && wire == "location" {
+                        Value::String(file_path(&directory, text)?)
+                    } else {
+                        value
+                    };
                 }
                 "raw" => {
                     if response::sensitive(&value) {

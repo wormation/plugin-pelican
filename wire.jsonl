@@ -26,7 +26,7 @@
 {"api":"application","key":"user.get","method":"GET","url":"/users/7","config":{"userId":"7"},"body":null,"mime":"application/json","list":false}
 {"api":"application","key":"user.update","method":"PATCH","url":"/users/7","config":{"confirm":"user.update","userId":"7","email":"test@example.org","username":"test"},"body":{"email":"test@example.org","username":"test"},"mime":"application/json","list":false}
 {"api":"application","key":"user.delete","method":"DELETE","url":"/users/7","config":{"confirm":"user.delete","userId":"7"},"body":null,"mime":"application/json","list":false}
-{"api":"application","key":"user.getByExternalId","method":"GET","url":"/users/external/test","config":{"externalId":"test"},"body":null,"mime":"application/json","list":false}
+{"api":"application","key":"user.getByExternalId","method":"GET","url":"/users/external/test","config":{"userExternalId":"test"},"body":null,"mime":"application/json","list":false}
 {"api":"application","key":"user.assignRoles","method":"PATCH","url":"/users/7/roles/assign","config":{"confirm":"user.assignRoles","userId":"7","roles":[7]},"body":{"roles":[7]},"mime":"application/json","list":false}
 {"api":"application","key":"user.removeRoles","method":"PATCH","url":"/users/7/roles/remove","config":{"confirm":"user.removeRoles","userId":"7","roles":[7]},"body":{"roles":[7]},"mime":"application/json","list":false}
 {"api":"application","key":"role.list","method":"GET","url":"/roles?page=1&per_page=25","config":{},"body":null,"mime":"application/json","list":true}

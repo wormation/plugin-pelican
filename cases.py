@@ -204,6 +204,30 @@ reject(
     },
 )
 reject("path traversal", "application", "server.getByExternalId", {"externalId": ".."})
+reject(
+    "ignore hidden user ID",
+    "application",
+    "server.getByExternalId",
+    {"userExternalId": "user-7"},
+)
+reject(
+    "ignore old shared ID",
+    "application",
+    "user.getByExternalId",
+    {"externalId": "server-7"},
+)
+reject(
+    "invalid user ID", "application", "user.getByExternalId", {"userExternalId": "a/b"}
+)
+test(
+    "map user external ID independently of server",
+    "application",
+    "user.getByExternalId",
+    {"userExternalId": "{{ $json.external_id }}", "externalId": "server-7"},
+    [{"url": BASE + "/application/users/external/user%207", "json": {"id": 8}}],
+    {"items": [{"id": 8}]},
+    items=[{"external_id": "user 7"}],
+)
 reject("bad uuid", "client", "server.get", {"serverUuid": "123"})
 reject(
     "secret key in mapped body",
@@ -460,6 +484,50 @@ test(
         },
     ],
     {"error": {"contains": "More pages remain"}},
+)
+for label, directory, location, expected_path in (
+    ("subdirectory", "/my files/", "log 1.txt", "/my files/log 1.txt"),
+    ("root", "/", "log.txt", "/log.txt"),
+    ("manual path", None, "/cfg/log.txt", "/cfg/log.txt"),
+):
+    test(
+        "copy " + label,
+        "client",
+        "file.copy",
+        {
+            "serverUuid": UUID,
+            "confirm": "file.copy",
+            "location": "{{ $json.name }}",
+            "directory": "/stale",
+            **({"copyDirectory": directory} if directory else {}),
+        },
+        [{"status": 204, "expect_json": {"location": expected_path}}],
+        {"items": [{}], "requests": 1},
+        items=[{"name": location}],
+    )
+reject(
+    "copy file outside selected directory",
+    "client",
+    "file.copy",
+    {
+        "serverUuid": UUID,
+        "confirm": "file.copy",
+        "copyDirectory": "/cfg",
+        "location": "../x",
+    },
+)
+test(
+    "decompress sends root and name separately",
+    "client",
+    "file.decompress",
+    {
+        "serverUuid": UUID,
+        "confirm": "file.decompress",
+        "root": "/archive",
+        "file": "game 1.zip",
+    },
+    [{"status": 204, "expect_json": {"root": "/archive", "file": "game 1.zip"}}],
+    {"items": [{}], "requests": 1},
 )
 test(
     "zero bytes",

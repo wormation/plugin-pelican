@@ -179,7 +179,8 @@ LABELS = {
     "settings": "Server settings",
     "plugin": "Panel plugin",
     "node": "Node",
-    "externalId": "External ID",
+    "externalId": "Server external ID",
+    "userExternalId": "User external ID",
     "id": "ID",
     "eggUuid": "Egg UUID",
     "ip": "IP address",
@@ -189,6 +190,8 @@ LABELS = {
     "disk": "Disk (MiB)",
     "cpu": "CPU (%)",
     "directory": "Directory",
+    "copyDirectory": "Source directory",
+    "location": "Source file",
     "roles": "Role IDs",
     "server_id": "Server ID",
     "identifier": "Key identifier",
@@ -231,12 +234,14 @@ HELP = {
     "contents": "Plain UTF-8. Existing file contents will be replaced. No secrets.",
     "truncate": "Remove existing server files before restoring the selected backup.",
     "serverUuid": "Use the full UUID. Only grant lookup for accounts without startup-variable access.",
-    "serverId": "Numeric panel ID. Map {{ $json.id }} from Server → List.",
+    "serverId": "Enter a numeric ID or map {{ $json.id }} from Application → Server → List. Server lookups are disabled because the list includes environment values.",
+    "externalId": "Enter the server's external ID or map {{ $json.external_id }}.",
     "permissions": "JSON array of permission names from Permission → List.",
     "ports": 'JSON array of ports or ranges, e.g. ["25565","25570-25575"].',
     "public_key": "Paste the OpenSSH public key only.",
     "command": "Runs once per input on the server console. Never include secrets.",
-    "file": "Path inside this server, e.g. /logs/latest.log.",
+    "file": "Choose an archive in Root. Pelican receives Root and the file name separately.",
+    "location": "Choose a name in Source directory or leave the directory blank and enter a full path.",
     "ignored": "One excluded path or pattern per line.",
     "uploadName": "The input must contain binary.id. Import may reinstall an existing plugin.",
     "filenamePick": "With Directory, choose a single file name. Otherwise enter a path such as /logs/latest.log.",
@@ -339,6 +344,7 @@ def pickers(api):
         ):
             add(field, "/" + path, paged=True)
         add("userId", "/users", "username", paged=True)
+        add("userExternalId", "/users", "username", "external_id", paged=True)
         add("eggId", "/eggs")
         add("eggUuid", "/eggs", value="uuid")
         add(
@@ -374,15 +380,21 @@ def pickers(api):
             "action",
             items="/attributes/relationships/tasks/data",
         )
-        add(
-            "filenamePick",
-            base + "/files/list",
-            value="name",
-            detail="size",
-            query={"directory": {"field": "directory", "optional": True}},
-        )
+        for field, parent in (
+            ("filenamePick", "directory"),
+            ("location", "copyDirectory"),
+            ("file", "root"),
+        ):
+            add(
+                field,
+                base + "/files/list",
+                value="name",
+                detail="size",
+                query={"directory": {"field": parent, "optional": True}},
+            )
         add("fingerprint", "/account/ssh-keys", value="fingerprint")
         add("identifier", "/account/api-keys", "description", "identifier")
+        routes["identifier"]["label"].append("/attributes/identifier")
     return routes
 
 
@@ -399,7 +411,7 @@ def inputs(api, key, spec):
             continue
         name = {
             "external_id": "externalId",
-            "externalId": "externalId",
+            "externalId": "userExternalId",
             "identifier": "identifier",
             "fingerprint": "fingerprint",
         }.get(path, path.removesuffix("_id") + "Id")
@@ -412,7 +424,13 @@ def inputs(api, key, spec):
                 "backup": "backupUuid",
             }.get(path, name)
         kind = "uuid" if name.endswith("Uuid") else "id"
-        if name in ("externalId", "pluginId", "fingerprint", "identifier"):
+        if name in (
+            "externalId",
+            "userExternalId",
+            "pluginId",
+            "fingerprint",
+            "identifier",
+        ):
             kind = "segment"
         add(name, "path", path, kind, True)
     if key in PAGING[api]:
@@ -449,6 +467,8 @@ def inputs(api, key, spec):
         add("uploadName", "upload", "plugin", "string", True)
     if key == "webhook.listEvents":
         add("scope", "query", "scope", ["global", "server"])
+    if key == "file.copy":
+        add("copyDirectory", "local", "directory")
     if key in ("file.list", "file.readText", "file.writeText"):
         add("directory", "query" if key == "file.list" else "local", "directory")
         if key != "file.list":
@@ -609,14 +629,20 @@ def form(api, actions):
         "scheduleId",
         "backupUuid",
         "directory",
+        "copyDirectory",
+        "root",
         "scope",
     )
     for name in sorted(
         visible,
-        key=lambda n: first.index(n) if n in first else 10 + int(not all(required[n])),
+        key=lambda n: (
+            first.index(n) if n in first else len(first) + int(not all(required[n]))
+        ),
     ):
         kind = types[name]
         f = {"name": name, "label": title(name), "showIf": {"operation": visible[name]}}
+        if name == "file":
+            f["label"] = "Archive file"
         if all(required[name]):
             f["required"] = True
         if name in HELP:
@@ -685,7 +711,7 @@ def generate():
     assert sha256(Path("contracts.jsonl").read_bytes()).hexdigest() == PIN
     manifest = """# Generated by catalog.py
 id = "pelican"
-version = "0.2.0"
+version = "0.3.0"
 protocol = "0.3.0"
 icon = "plugin:pelican"
 hosts = []

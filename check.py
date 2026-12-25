@@ -43,6 +43,19 @@ def check():
         form = json.loads(Path(f"src/{api}.json").read_text())
         fields = {f["name"]: f for f in form["fields"]}
         assert len(fields) == len(form["fields"])
+        if api == "application":
+            # ServerData always serializes container.environment in Panel 1.0.1.
+            assert {"serverId", "externalId"}.isdisjoint(form["lookups"])
+            assert all(
+                d["path"] != "/api/application/servers"
+                for d in form["lookups"].values()
+            )
+            assert fields["userExternalId"]["showIf"]["operation"] == [
+                "user.getByExternalId"
+            ]
+            assert fields["externalId"]["showIf"]["operation"] == [
+                "server.getByExternalId"
+            ]
         assert (
             not {"credential", "headers", "api_key", "password", "baseUrl"}
             & fields.keys()
@@ -54,6 +67,12 @@ def check():
             k for k, v in actions if not v["blocked"]
         ]
         assert dict(actions)[fields["operation"]["default"]]["method"] == "GET"
+        if api == "client":
+            resources = {o["value"]: o["label"] for o in fields["resource"]["options"]}
+            assert (
+                resources["file"] == "File"
+                and fields["file"]["label"] == "Archive file"
+            )
         assert {k for k, v in actions if v["blocked"]} == BLOCKED[api].keys()
         for key, action in actions:
             if action["blocked"]:
