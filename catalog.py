@@ -725,7 +725,7 @@ pelican = "icons/pelican.svg"
     docs = """# Panel 1.0.1 operation matrix
 
 See [setup and safety requirements](README.md). **Selectable** and **Confirm**
-are implemented in the preview. All other rows are blocked before dispatch.
+are supported. All other rows are blocked before dispatch.
 The fixture ID is the API section and action together. Permission hints are
 starting points for scoped keys; panel roles, server membership and the specific
 payload can impose further checks. Status codes come from the reference export.
@@ -761,7 +761,7 @@ The [live test](live.py) covers a subset; the remaining rows have fixture eviden
         )
         assert len(text.encode()) <= 32768 and len(schema["lookups"]) <= 16
         yield f"src/{api}.json", text
-        docs += f"\n## {api.title()} · {len(actions)} routes\n\nAction | Request | Permission | Success | Preview | Upstream ID\n---|---|---|---|---|---\n"
+        docs += f"\n## {api.title()} · {len(actions)} routes\n\nAction | Request | Permission | Success | Availability | Upstream ID\n---|---|---|---|---|---\n"
         rows = []
         for key, v in actions.items():
             state = v["blocked"] or ("Confirm" if v["confirm"] else "Selectable")

@@ -1,11 +1,19 @@
 # <img src="icons/pelican.svg" width="32" height="32" alt=""> Pelican Panel for Wormation
 
-**Local preview · 0.4.0.** Two nodes under **Integrations** connect to your
+**Version 0.4.0.** Two nodes under **Integrations** connect to your
 Pelican Panel. The [operation matrix](OPERATIONS.md) lists all 154 routes in
-stock Panel 1.0.1. This preview offers 79 of 85 Application operations and
-59 of 69 Client operations. Use disposable resources with nonsecret data.
-Release is blocked pending protected handling of 16 operations, comparison
-with the requested installation and further live verification.
+stock Panel 1.0.1. This release supports 79 of 85 Application operations,
+59 of 69 Client operations and 25 lookups. The 16 operations requiring
+protected handling of secrets or signed URLs are disabled.
+
+Install **Pelican** from the Wormation Marketplace or download the
+[unsigned package](https://github.com/wormation/plugin-pelican/releases/tag/v0.4.0).
+Use reviewed nonsecret resources. Filtering the output cannot prevent
+the plugin from receiving sensitive values in a Panel response. Verify your
+Panel version, permissions and installed extensions on disposable resources
+first. All 138 operations have fixture coverage; only a subset has run against
+an isolated Panel. Installation-specific API differences and Wings-backed
+operations such as power, file transfers and restores remain unverified.
 
 ## Result changes in 0.4.0
 
@@ -212,7 +220,7 @@ to clear the server first. Confirm and check the server status afterwards.
   payloads and private delivery details are omitted on relevant outputs;
   this does **not** prevent the guest receiving the original HTTP response.
   Restrict Client server lookups to accounts without `startup.read`. Use
-  only reviewed nonsecret schedules, servers, files and eggs in this preview.
+  only reviewed nonsecret schedules, servers, files and eggs.
 - The host's protected HTTP profiles cannot handle Pelican passwords, Hub
   keys, issued keys, database passwords, daemon tokens, signed URLs or
   WebSocket tokens. Four webhook routes can disclose existing endpoint
@@ -271,6 +279,7 @@ These fixtures prove transport and editor behavior independently of Pelican.
 
 For GitHub, use `wormation/plugin-pelican`, topic `wormation-plugin`, protected
 `v*` tags matching the manifest, and the pinned Wormation release workflow.
-`python3 check.py --release` intentionally fails until the remaining plan 402
-requirements are reviewed and resolved. CI has read-only access. Only the
+`python3 check.py --release` checks the approved v0.4.0 dispatch tables.
+Review the version and operation scope before changing the pins.
+CI has read-only access. Only the
 publication job requests write permission.

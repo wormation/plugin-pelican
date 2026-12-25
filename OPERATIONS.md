@@ -1,7 +1,7 @@
 # Panel 1.0.1 operation matrix
 
 See [setup and safety requirements](README.md). **Selectable** and **Confirm**
-are implemented in the preview. All other rows are blocked before dispatch.
+are supported. All other rows are blocked before dispatch.
 The fixture ID is the API section and action together. Permission hints are
 starting points for scoped keys; panel roles, server membership and the specific
 payload can impose further checks. Status codes come from the reference export.
@@ -9,7 +9,7 @@ The [live test](live.py) covers a subset; the remaining rows have fixture eviden
 
 ## Application · 85 routes
 
-Action | Request | Permission | Success | Preview | Upstream ID
+Action | Request | Permission | Success | Availability | Upstream ID
 ---|---|---|---|---|---
 `node.list` | `GET /api/application/nodes` | node read | 200 | Selectable | `application.nodes`
 `node.create` | `POST /api/application/nodes` | node write | 201 | Selectable | `node.store`
@@ -99,7 +99,7 @@ Action | Request | Permission | Success | Preview | Upstream ID
 
 ## Client · 69 routes
 
-Action | Request | Permission | Success | Preview | Upstream ID
+Action | Request | Permission | Success | Availability | Upstream ID
 ---|---|---|---|---|---
 `account.get` | `GET /api/client/account` | Account | 200 | Selectable | `api:client.account`
 `account.activity` | `GET /api/client/account/activity` | Account | 200 | Selectable | `api:client.account.activity`

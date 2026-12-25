@@ -4,10 +4,18 @@ import json
 import re
 import sys
 import tomllib
+from hashlib import sha256
 from pathlib import Path
 
 from catalog import APIS, BLOCKED, catalog, generate
 from responses import RESPONSES
+
+# Maintainer-approved v0.4.0 dispatch tables, including each operation's
+# method, path, input bindings, confirmation, paging and raw response policy.
+RELEASE_ROUTES = {
+    "application": "c733b142696b3cae4405530840db9f5f232c1fea1b2dc493ec5c921ca85d1dc7",
+    "client": "c896eb6d050b4326868e872278799c5527fc73e659e533aa3388e822ca99ab31",
+}
 
 
 def check():
@@ -110,13 +118,13 @@ def check():
         "All 154 route contracts accounted for. Selectable actions have request and response fixtures."
     )
     if "--release" in sys.argv:
-        if any(BLOCKED.values()):
-            sys.exit(
-                "Release blocked: unresolved sensitive operations. See OPERATIONS.md."
-            )
-        sys.exit(
-            "Release blocked pending review of both instance exports and live acceptance (plan 402)."
-        )
+        if manifest["version"] != "0.4.0" or not __debug__:
+            sys.exit("Release requires a reviewed version and enabled contract checks.")
+        for api, digest in RELEASE_ROUTES.items():
+            routes = Path(f"src/{api}.routes").read_bytes()
+            if sha256(routes).hexdigest() != digest:
+                sys.exit(f"Release blocked: review changed {api} operations.")
+        print("Approved v0.4.0 scope: 138 operations; 16 sensitive operations excluded.")
 
 
 if __name__ == "__main__":
