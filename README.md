@@ -1,6 +1,6 @@
-# Pelican Panel for Wormation
+# <img src="icons/pelican.svg" width="32" height="32" alt=""> Pelican Panel for Wormation
 
-**Local preview · 0.1.0.** Two nodes under **Integrations** connect to your
+**Local preview · 0.1.1.** Two nodes under **Integrations** connect to your
 Pelican Panel. The [operation matrix](OPERATIONS.md) lists all 154 routes in
 stock Panel 1.0.1. This preview offers 79 of 85 Application operations and
 59 of 69 Client operations. Use disposable resources with nonsecret data.
@@ -168,7 +168,7 @@ sh build.sh
 wasm-tools component wit plugin.wasm
 uv run plugin_lab.py manifest
 uv run plugin_lab.py test cases.py
-bundle=pelican-0.1.0.wormation-plugin
+bundle=pelican-0.1.1.wormation-plugin
 "$WORMATION_SERVER" plugin pack --manifest manifest.toml --component plugin.wasm --output "$bundle"
 python3 verify.py "$bundle"
 ```

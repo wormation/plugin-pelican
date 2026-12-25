@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import tomllib
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 bundle = Path(sys.argv[1]).read_bytes()
@@ -16,6 +17,14 @@ packed = json.loads(bundle)
 guest = base64.b64decode(packed["component"], validate=True)
 assert guest == Path("plugin.wasm").read_bytes()
 manifest = tomllib.loads(Path("manifest.toml").read_text())
+# The CLI embeds the SVG, normalizing whitespace and attribute order.
+assert manifest["icon"] == "plugin:pelican"
+icons = manifest.pop("icons")
+assert icons == {"pelican": "icons/pelican.svg"}
+assert set(packed["manifest"]["icons"]) == set(icons)
+assert ET.canonicalize(from_file=icons["pelican"], strip_text=True) == ET.canonicalize(
+    packed["manifest"]["icons"]["pelican"], strip_text=True
+)
 # The CLI canonicalizes these two sets before it serializes the manifest.
 manifest["kinds"].sort()
 for policy in manifest["execution"].values():

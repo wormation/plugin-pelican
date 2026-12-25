@@ -168,7 +168,7 @@ impl Guest for Pelican {
             display_name: format!("Pelican · {label} API"),
             category: "Integrations".into(),
             description: description.into(),
-            icon: "server".into(),
+            icon: "plugin:pelican".into(),
             inputs: vec!["main".into()],
             outputs: vec!["main".into()],
             dynamic_outputs: false,

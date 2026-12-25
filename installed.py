@@ -172,6 +172,12 @@ def exercise(call):
     }
     grants = [dict(o, approved=True) for o in plugin["operations"]]
     call("PluginService/SetPluginActivation", **activation, operations=grants)
+    icon = plugin["customIcon"]
+    assert icon["viewBox"] == "0 0 64 64" and icon["children"]
+    nodes = {n["type"]: n for n in call("FlowService/ListNodeTypes")["types"]}
+    for kind in plugin["kinds"]:
+        assert nodes[kind]["customIcon"] == icon, kind
+    print("Package and both node icons match")
     flow = call("FlowService/CreateFlow", name="Pelican")["flow"]
     token = call(
         "AuthService/IssueApiToken",

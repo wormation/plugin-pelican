@@ -42,6 +42,7 @@ def check(url, flow, dist, calls):
 
         button("Sign in").click()
         node = page.locator(".rm-node").filter(has_text="Pelican").locator(".node-tile")
+        expect(node.locator('svg[viewBox="0 0 64 64"]')).to_be_visible()
         node.dblclick()
         operation = button("Operation")
         picker = page.get_by_role("combobox", name="Pelican Client API")
