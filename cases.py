@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from urllib.parse import quote
 
+from responses import RESPONSES, collection, record
+
 ORIGIN = "https://panel.example.org"
 PANEL = ORIGIN + "/proxy"
 BASE = PANEL + "/api"
@@ -27,12 +29,6 @@ def fixture(api, op, config, **kwargs):
     )
 
 
-contracts = {
-    (row["api"], row["method"], row["path"]): int(row["success"][0])
-    for row in map(json.loads, Path("contracts.jsonl").read_text().splitlines())
-}
-import re
-
 for line in Path("wire.jsonl").read_text().splitlines():
     row = json.loads(line)
     api, key = row["api"], row["key"]
@@ -46,39 +42,16 @@ for line in Path("wire.jsonl").read_text().splitlines():
     if row["body"] is not None:
         step["expect_json"] = row["body"]
         step["expect_headers"]["content-type"] = row["mime"]
-    record = {"object": "example", "attributes": {"id": 42}}
-    (status,) = [
-        status
-        for (surface, method, path), status in contracts.items()
-        if api == surface
-        and method == row["method"]
-        and re.fullmatch(
-            re.sub(r"\{\w+\}", r"[^/]+", path.rstrip("/")), row["url"].split("?")[0]
-        )
-        and not (path == "/nodes/{node}" and key == "node.listDeployable")
-        and not (
-            path == "/webhooks/{webhook}"
-            and key in ("webhook.listTypes", "webhook.listEvents")
-        )
-    ]
-    step["status"] = status
-    if key in ("file.readText", "egg.export"):
-        step["body"] = "one\ntwo\n"
-        result = [{"value": step["body"]}]
-    elif status == 202:
-        result = [{"status": 202, "accepted": True, "body": None}]
-    elif status != 204:
-        step["json"] = {"object": "list", "data": [record]} if row["list"] else record
-        result = [{"id": 42}]
-    else:
-        result = [{}]
+    step["status"], response, result = RESPONSES[api, key]
+    if response is not None:
+        step["body" if isinstance(response, str) else "json"] = response
     CASES.append(
         fixture(
             api,
             key,
             row["config"],
             http=[step],
-            expect={"items": result, "requests": 1},
+            expect={"items": result, "origins": [0] * len(result), "requests": 1},
         )
     )
     denied = fixture(
@@ -110,6 +83,223 @@ def test(name, api, key, config, steps, expect, **extra):
 
 def reject(name, api, key, cfg):
     return test(name, api, key, cfg, [], {"error": {}, "requests": 0})
+
+
+routes = {
+    (api, key): json.loads(spec)
+    for api in ("application", "client")
+    for key, spec in (
+        line.split("\t") for line in Path(f"src/{api}.routes").read_text().splitlines()
+    )
+}
+for row in map(json.loads, Path("wire.jsonl").read_text().splitlines()):
+    api, key = row["api"], row["key"]
+    route = routes[api, key]
+    _, body, _ = RESPONSES[api, key]
+    label = f"{api} {key}"
+    if row["list"]:
+        test(
+            label + " empty",
+            api,
+            key,
+            row["config"],
+            [{"json": {**body, "data": []}}],
+            {"items": []},
+        )
+    if route["raw"]:
+        test(
+            label + " raw",
+            api,
+            key,
+            {**row["config"], "useRawData": True},
+            [{"json": body, "headers": {"date": "today", "set-cookie": "omit"}}],
+            {"items": [{"status": 200, "headers": {"date": "today"}, "body": body}]},
+        )
+    if route["paged"]:
+        # Page mode still filters sensitive values, but retains record wrappers.
+        page = {**body, "data": [record(body["data"][0]["object"], {"id": 7})]}
+        test(
+            label + " page",
+            api,
+            key,
+            {**row["config"], "keepPage": True},
+            [{"json": page}],
+            {"items": [page]},
+        )
+
+business = {"object": "custom", "data": [{"attributes": {"id": 9}}]}
+test(
+    "nested resources, nulls, empty collections and colliding attributes",
+    "application",
+    "server.get",
+    {"serverId": "7"},
+    [
+        {
+            "json": record(
+                "server",
+                {
+                    "id": 7,
+                    "node": 2,
+                    "config": business,
+                    "relationships": {
+                        "node": record(
+                            "node",
+                            {
+                                "id": 2,
+                                "relationships": {
+                                    "allocations": collection(
+                                        "allocation",
+                                        {
+                                            "id": 17,
+                                            "relationships": {
+                                                "server": {
+                                                    "object": "null_resource",
+                                                    "attributes": None,
+                                                }
+                                            },
+                                        },
+                                    )
+                                },
+                            },
+                        ),
+                        "databases": {"object": "list", "data": []},
+                        "owner": record("user", {"id": 4}),
+                    },
+                },
+            )
+        }
+    ],
+    {
+        "items": [
+            {
+                "id": 7,
+                "node": 2,
+                "config": business,
+                "databases": [],
+                "owner": {"id": 4},
+                "relationships": {
+                    "node": {"id": 2, "allocations": [{"id": 17, "server": None}]}
+                },
+            }
+        ]
+    },
+)
+allocations = collection("allocation", {"id": 7})
+test(
+    "page preserves relationship envelopes after filtering",
+    "client",
+    "server.list",
+    {"keepPage": True},
+    [
+        {
+            "json": collection(
+                "server",
+                {
+                    "invocation": "omit",
+                    "relationships": {
+                        "allocations": allocations,
+                        "variables": collection(
+                            "egg_variable", {"server_value": "omit"}
+                        ),
+                    },
+                },
+            )
+        }
+    ],
+    {"items": [collection("server", {"relationships": {"allocations": allocations}})]},
+)
+test(
+    "permissions retain order and input origins across an empty result",
+    "client",
+    "permission.list",
+    {},
+    [
+        {"json": record("system_permissions", {"permissions": names})}
+        for names in ([], ["control.stop", "control.start"], ["file.read"])
+    ],
+    {
+        "items": [
+            {"permission": name}
+            for name in ("control.stop", "control.start", "file.read")
+        ],
+        "origins": [1, 1, 2],
+    },
+    items=[{}, {}, {}],
+)
+for invalid in (None, {}, ["ok", {"name": "canary"}]):
+    test(
+        "reject malformed permissions " + str(invalid),
+        "client",
+        "permission.list",
+        {},
+        [{"json": record("system_permissions", {"permissions": invalid})}],
+        {"error": {"contains": "permission list", "excludes": "canary"}},
+    )
+test(
+    "only add image metadata to rows that lack the field",
+    "client",
+    "startup.listVariables",
+    {"serverUuid": UUID},
+    [
+        {
+            "json": {
+                "data": [
+                    record("egg_variable", {"name": "A", "docker_images": None}),
+                    record("egg_variable", {"name": "B"}),
+                ],
+                "meta": {"docker_images": {"Demo": "demo:1"}, "other": "omit"},
+            }
+        }
+    ],
+    {
+        "items": [
+            {"name": "A", "docker_images": None},
+            {"name": "B", "docker_images": {"Demo": "demo:1"}},
+        ]
+    },
+)
+test(
+    "bound image metadata expansion",
+    "client",
+    "startup.listVariables",
+    {"serverUuid": UUID},
+    [
+        {
+            "json": {
+                "data": [{"name": "A"}] * 100,
+                "meta": {"docker_images": {"Demo": "a" * 22000}},
+            }
+        }
+    ],
+    {"error": {"contains": "metadata is too large"}},
+)
+test(
+    "reject secrets inside a nested relationship",
+    "client",
+    "server.get",
+    {"serverUuid": UUID},
+    [
+        {
+            "json": record(
+                "server",
+                {
+                    "relationships": {
+                        "owner": record("user", {"secret_token": "canary"})
+                    }
+                },
+            )
+        }
+    ],
+    {"error": {"contains": "withheld", "excludes": "canary"}},
+)
+test(
+    "empty accepted write remains pending",
+    "client",
+    "settings.reinstall",
+    {"serverUuid": UUID, "confirm": "settings.reinstall"},
+    [{"status": 202}],
+    {"items": [{"status": 202, "accepted": True, "body": None}]},
+)
 
 
 for surface, operation, endpoint in (
@@ -329,7 +519,7 @@ test(
     "account.get",
     {},
     [{"json": {"object": "user", "attributes": account, "meta": {"source": "test"}}}],
-    {"items": [account]},
+    {"items": [{"uuid": UUID, "type": "player", "roles": [{"id": 1}]}]},
 )
 test(
     "unwrap only resource records in a mixed array",
@@ -502,7 +692,7 @@ for label, directory, location, expected_path in (
             **({"copyDirectory": directory} if directory else {}),
         },
         [{"status": 204, "expect_json": {"location": expected_path}}],
-        {"items": [{}], "requests": 1},
+        {"items": [{"success": True, "status": 204}], "requests": 1},
         items=[{"name": location}],
     )
 reject(
@@ -527,7 +717,7 @@ test(
         "file": "game 1.zip",
     },
     [{"status": 204, "expect_json": {"root": "/archive", "file": "game 1.zip"}}],
-    {"items": [{}], "requests": 1},
+    {"items": [{"success": True, "status": 204}], "requests": 1},
 )
 test(
     "zero bytes",
@@ -540,7 +730,7 @@ test(
         "confirm": "file.writeText",
     },
     [{"status": 204, "expect_json": ""}],
-    {"items": [{}]},
+    {"items": [{"success": True, "status": 204}]},
 )
 test(
     "typed mapping",
@@ -553,7 +743,7 @@ test(
         "confirm": "file.delete",
     },
     [{"status": 204, "expect_json": {"root": "/", "files": ["xyz"]}}],
-    {"items": [{}]},
+    {"items": [{"success": True, "status": 204}]},
     items=[{"files": ["xyz"]}],
 )
 test(
@@ -561,8 +751,14 @@ test(
     "application",
     "user.assignRoles",
     {"userId": "5", "roleId": "3", "confirm": "user.assignRoles"},
-    [{"status": 204, "expect_json": {"roles": [3]}}],
-    {"items": [{}]},
+    [
+        {
+            "status": 200,
+            "expect_json": {"roles": [3]},
+            "json": {"object": "user", "attributes": {"id": 5}},
+        }
+    ],
+    {"items": [{"id": 5}]},
 )
 test(
     "mapped allocation",
@@ -580,6 +776,7 @@ test(
     [
         {
             "status": 201,
+            "json": {"object": "server", "attributes": {"id": 7}},
             "expect_json": {
                 "user": 1,
                 "egg": 2,
@@ -597,7 +794,7 @@ test(
             },
         }
     ],
-    {"items": [{}]},
+    {"items": [{"id": 7}]},
     items=[{"id": 42}],
 )
 cases = CASES

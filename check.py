@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 
 from catalog import APIS, BLOCKED, catalog, generate
+from responses import RESPONSES
 
 
 def check():
@@ -39,6 +40,7 @@ def check():
         pair = row["api"], row["key"]
         assert pair not in fixtures, pair
         fixtures[pair] = row
+    assert fixtures.keys() == RESPONSES.keys()
     for api in APIS:
         form = json.loads(Path(f"src/{api}.json").read_text())
         fields = {f["name"]: f for f in form["fields"]}
@@ -78,6 +80,10 @@ def check():
             if action["blocked"]:
                 continue
             row = fixtures.pop((api, key))
+            status, body, items = RESPONSES[api, key]
+            assert [str(status)] == action["success"], key
+            assert row["list"] == (isinstance(body, dict) and "data" in body), key
+            assert items and all(isinstance(item, dict) for item in items), key
             assert row["method"] == action["method"]
             pattern = re.sub(
                 r"\{\w+\}",
@@ -101,7 +107,7 @@ def check():
             assert "password" not in str(declaration)
     assert not fixtures, fixtures.keys()
     print(
-        "All 154 route contracts accounted for. Selectable actions have unique request fixtures."
+        "All 154 route contracts accounted for. Selectable actions have request and response fixtures."
     )
     if "--release" in sys.argv:
         if any(BLOCKED.values()):

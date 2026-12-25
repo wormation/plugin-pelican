@@ -80,20 +80,70 @@ fn project(v: &mut Value) {
     }
 }
 
-// Unwrap only the outer resource. Nested relationships and business fields
-// (including a resource's own `type`) belong to the returned record.
-fn item(mut row: Value) -> Value {
+// Only descend through Pelican's relationship slots. Arbitrary business
+// objects (egg configuration, plugin metadata, etc.) may use the same keys.
+fn relationship(mut value: Value) -> Value {
+    if value["object"] == "null_resource" && value["attributes"].is_null() {
+        return Value::Null;
+    }
+    if (value["object"] == "list" || value.get("object").is_none())
+        && let Some(Value::Array(rows)) = value.get_mut("data")
+    {
+        return Value::Array(std::mem::take(rows).into_iter().map(resource).collect());
+    }
+    resource(value)
+}
+
+fn resource(mut row: Value) -> Value {
     let Some(fields) = row.as_object_mut() else {
-        return json!({"value":row});
+        return row;
     };
     if (fields.len() == 1
         || fields.get("object").is_some_and(Value::is_string)
         || fields.get("type").is_some_and(Value::is_string))
         && let Some(attributes) = fields.get_mut("attributes").filter(|v| v.is_object())
     {
-        return attributes.take();
+        let mut record = attributes.take();
+        let fields = record.as_object_mut().unwrap();
+        if fields.get("relationships").is_some_and(Value::is_object)
+            && let Some(Value::Object(relations)) = fields.remove("relationships")
+        {
+            let mut collisions = serde_json::Map::new();
+            for (name, value) in relations {
+                if name == "relationships" || fields.contains_key(&name) {
+                    collisions.insert(name, relationship(value));
+                } else {
+                    fields.insert(name, relationship(value));
+                }
+            }
+            if !collisions.is_empty() {
+                fields.insert("relationships".into(), Value::Object(collisions));
+            }
+        }
+        return record;
     }
     row
+}
+
+fn item(row: Value) -> Value {
+    if row.is_object() {
+        resource(row)
+    } else {
+        json!({"value":row})
+    }
+}
+
+fn permissions(mut body: Value) -> Result<Vec<Value>, String> {
+    let Some(Value::Array(names)) = body.pointer_mut("/attributes/permissions") else {
+        return Err("Missing permission list".into());
+    };
+    if names.len() > 100_000 || !names.iter().all(Value::is_string) {
+        return Err("Invalid permission list".into());
+    }
+    Ok(std::mem::take(names)
+        .into_iter()
+        .map(|name| json!({"permission":name}))
+        .collect())
 }
 
 fn failure(response: &HttpResponse) -> String {
@@ -126,11 +176,12 @@ impl Action<'_> {
             return Err(failure(&reply));
         }
         let bad = |reason: &str| uncertain(self.spec["method"].as_str().unwrap(), reason);
+        let empty = reply.body.is_empty();
         let mut body = if self.key == "file.readText"
             || (self.key == "egg.export" && self.config["format"] != "json")
         {
             Value::String(String::from_utf8(reply.body).map_err(|_| bad("Expected UTF-8 content"))?)
-        } else if reply.body.is_empty() {
+        } else if empty {
             Value::Null
         } else {
             serde_json::from_slice(&reply.body).map_err(|_| bad("Invalid JSON response"))?
@@ -191,17 +242,54 @@ impl Action<'_> {
                 false,
             ));
         }
-        if body["data"].is_array() {
-            if self.page {
-                return Ok((vec![body], next));
+        if reply.status == 204 || (reply.status == 201 && empty) {
+            return Ok((vec![json!({"success":true,"status":reply.status})], false));
+        }
+        if self.key == "permission.list" {
+            return Ok((permissions(body)?, false));
+        }
+        // Only these metadata fields are useful and safe on normal items.
+        // In particular, never merge arbitrary meta, headers or startup commands.
+        let extra = match self.key {
+            "server.get" if self.config["credential"]["type"] == "client" => {
+                Some("user_permissions")
             }
+            "startup.listVariables" => Some("docker_images"),
+            "backup.list" => Some("backup_count"),
+            "webhook.listEvents" => Some("scope"),
+            _ => None,
+        };
+        if self.page && body["data"].is_array() {
+            return Ok((vec![body], next));
+        }
+        let metadata = extra.and_then(|key| {
+            body.get_mut("meta")?
+                .as_object_mut()?
+                .remove(key)
+                .map(|v| (key, v))
+        });
+        if body["data"].is_array() {
             body = body["data"].take();
         }
-        let rows = match body {
+        let mut rows = match body {
             Value::Null => vec![json!({})],
             Value::Array(rows) => rows.into_iter().map(item).collect(),
             row => vec![item(row)],
         };
+        if let Some((key, value)) = metadata {
+            // A small response can include a large image map and many variables.
+            // Bound the replication before allocating copies in the guest.
+            if rows.len() > 1
+                && value.to_string().len().saturating_mul(rows.len()) > 2 * 1024 * 1024
+            {
+                return Err("Response metadata is too large to repeat across items".into());
+            }
+            for row in &mut rows {
+                if row.get(key).is_none() {
+                    row[key] = value.clone();
+                }
+            }
+        }
         Ok((rows, next))
     }
 }

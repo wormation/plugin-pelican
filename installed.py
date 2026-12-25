@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from cases import UUID, fixture
+from responses import RESPONSES
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("bundle", type=Path)
@@ -91,8 +92,7 @@ def respond(method, path, headers, raw):
                 b'name="plugin"; filename="example.zip"' in raw
                 and b"fixture archive" in raw
             )
-            return 201, b""
-        if expected["body"] is not None:
+        elif expected["body"] is not None:
             assert headers["Content-Type"] == expected["mime"]
             got = (
                 json.loads(raw)
@@ -102,12 +102,10 @@ def respond(method, path, headers, raw):
             assert got == expected["body"], (path, got)
         else:
             assert not raw
-        if method != "GET":
-            return 204, b""
-        if expected["key"] in ("file.readText", "egg.export"):
-            return 200, b"text"
-        record = {"object": expected["key"].split(".")[0], "attributes": {"id": 7}}
-        return 200, {"object": "list", "data": [record]} if expected["list"] else record
+        status, body, _ = RESPONSES[surface, expected["key"]]
+        if isinstance(body, str):
+            body = body.encode()
+        return status, b"" if body is None else body
     assert method == "GET"
     url = urlsplit(path)
     if url.path == "/test/api/application/users":
@@ -395,14 +393,12 @@ def exercise(call):
                 result.get("error"),
             )
             assert key not in json.dumps(result)
-            if row["method"] == "GET" and row["key"] not in (
-                "file.readText",
-                "egg.export",
-            ):
-                assert json.loads(result["itemsJson"]) == [{"id": 7}], row["key"]
+            assert (
+                json.loads(result["itemsJson"]) == RESPONSES[surface, row["key"]][2]
+            ), row["key"]
             count += 1
             expected = None
-        print(surface, count, "installed request checks passed")
+        print(surface, count, "installed request and response checks passed")
 
 
 with tempfile.TemporaryDirectory() as folder:

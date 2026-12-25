@@ -12,7 +12,9 @@ from pathlib import Path
 
 import plugin_lab as lab
 from cases import fixture
+from catalog import catalog
 from extract import extract
+from responses import RESPONSES
 
 IMAGE = "ghcr.io/pelican/panel@sha256:b23be40dc1c0f145c1d63d05003fe66607279d18a7881fe88df31ad6cb14f8fa"
 BOOT = r"""
@@ -29,6 +31,35 @@ foreach (["application"=>App\Models\ApiKey::TYPE_APPLICATION,"client"=>App\Model
         "permissions"=>array_fill_keys(App\Models\ApiKey::getPermissionList(),3)]);
     file_put_contents("/tmp/".$api,$key->identifier.$key->token);
 }
+"""
+# Seed database-backed Client resources in the isolated container only.
+# Avoid the normal server provisioning service, which would contact Wings.
+SERVER = r"""
+[$eggId,$allocationId]=json_decode(stream_get_contents(STDIN),true);
+$allocation=App\Models\Allocation::findOrFail($allocationId);
+$uuid=(string) Illuminate\Support\Str::uuid();
+$server=App\Models\Server::create([
+    'owner_id'=>App\Models\User::firstOrFail()->id, 'node_id'=>$allocation->node_id,
+    'allocation_id'=>$allocationId, 'egg_id'=>$eggId, 'uuid'=>$uuid,
+    'uuid_short'=>substr($uuid,0,8), 'name'=>'Fixture', 'description'=>'Local',
+    'status'=>null, 'skip_scripts'=>false, 'memory'=>512, 'swap'=>0, 'disk'=>512,
+    'io'=>500, 'cpu'=>0, 'startup'=>'echo fixture', 'image'=>'example.org/demo:latest',
+]);
+$allocation->server_id=$server->id;
+$allocation->saveOrFail();
+$variable=App\Models\EggVariable::create(['egg_id'=>$eggId, 'name'=>'Greeting',
+    'env_variable'=>'MOTD', 'default_value'=>'fixture', 'description'=>'Welcome',
+    'user_viewable'=>true, 'user_editable'=>true, 'rules'=>['required','string']]);
+App\Models\ServerVariable::create(['server_id'=>$server->id, 'variable_id'=>$variable->id,
+    'variable_value'=>'overridden']);
+$schedule=App\Models\Schedule::create(['server_id'=>$server->id,'name'=>'Nightly','is_active'=>false]);
+App\Models\Task::create(['schedule_id'=>$schedule->id,'sequence_id'=>1,
+    'action'=>'command','payload'=>'fixture','time_offset'=>0]);
+$host=App\Models\BackupHost::firstOrCreate(['name'=>'Fixture'],['schema'=>'local']);
+App\Models\Backup::create(['server_id'=>$server->id,'backup_host_id'=>$host->id,
+    'uuid'=>(string) Illuminate\Support\Str::uuid(), 'name'=>'Snapshot',
+    'is_successful'=>true, 'completed_at'=>now(), 'ignored_files'=>[]]);
+echo $uuid;
 """
 REQUEST = r"""
 $input=json_decode(stream_get_contents(STDIN),true,flags:JSON_THROW_ON_ERROR);
@@ -51,6 +82,89 @@ if ($body===false) {
 echo json_encode(["status"=>$response->getStatusCode(),"body"=>$body,
     "exception"=>$error ? get_class($error)." ".basename($error->getFile()).":".$error->getLine() : ""],JSON_THROW_ON_ERROR);
 """
+
+
+def check_responses(surface, doc, plugin, descriptors, manifest):
+    """Compare envelopes with the fresh export and simulate every documented error."""
+    configs = {
+        row["key"]: row["config"]
+        for row in map(json.loads, Path("wire.jsonl").read_text().splitlines())
+        if row["api"] == surface
+    }
+    original = lab.Host
+
+    class ErrorHost(original):
+        # Only the response is under test here. installed.py tests multipart framing.
+        def error_reply(self, *_):
+            return lab.record(
+                status=self.case["status"],
+                headers=[],
+                body=b'{"errors":[{"detail":"canary"}]}',
+            )
+
+        _answer = upload = error_reply
+
+    count = 0
+    try:
+        lab.Host = ErrorHost
+        for key, action in catalog(surface):
+            if action["blocked"]:
+                continue
+            responses = doc["paths"][action["path"]][action["method"].lower()][
+                "responses"
+            ]
+            status, body, _ = RESPONSES[surface, key]
+            content = responses[str(status)].get("content", {})
+            props = (
+                content.get("application/json", {})
+                .get("schema", {})
+                .get("properties", {})
+            )
+            if props:
+                # Scramble misstates some attribute types (e.g. node and mount).
+                # Check the documented envelope; test actual attributes separately.
+                assert props.keys() == body.keys(), key
+                if "meta" in props:
+                    assert props["meta"]["properties"].keys() == body["meta"].keys(), (
+                        key
+                    )
+                fields, example = props, body
+                if "data" in props:
+                    fields, example = (
+                        props["data"]["items"].get("properties", {}),
+                        body["data"][0],
+                    )
+                if kind := fields.get("object", {}).get("const"):
+                    assert example["object"] == kind, key
+            for code in responses:
+                if code.startswith("2"):
+                    continue
+                item = (
+                    {"binary": {"id": "fixture"}} if key == "plugin.importFile" else {}
+                )
+                case = fixture(
+                    surface,
+                    key,
+                    configs[key],
+                    inputs={"main": [item]},
+                    status=int(code),
+                )
+                _, result = lab.execute(
+                    plugin, descriptors[case["kind"]], case, manifest
+                )
+                assert f"HTTP {code}." in result["error"][
+                    "message"
+                ] and "canary" not in str(result), (key, code)
+                count += 1
+    finally:
+        lab.Host = original
+    print(
+        surface,
+        len(configs),
+        "success contracts checked;",
+        count,
+        "error responses simulated",
+    )
 
 
 def run():
@@ -133,11 +247,16 @@ def run():
                 row for row in reference if row["api"] == surface
             ], surface
             print(surface, "matches migrated Panel export")
+            check_responses(surface, doc, plugin, descriptors, manifest)
         inside("php", "-r", BOOT + INIT)
         lab.Host = Local
         assert call("client", "account.get")[0]["username"] == "fixture"
         assert call("client", "server.list") == []
-        assert call("client", "permission.list")[0]["permissions"]
+        permissions = call("client", "permission.list", useRawData=True)[0]["body"]
+        assert permissions["attributes"]["permissions"]
+        assert call("client", "permission.list") == [
+            {"permission": name} for name in permissions["attributes"]["permissions"]
+        ]
         assert call("client", "apiKey.list")[0]["identifier"]
         assert call("application", "node.list") == []
         egg = {
@@ -178,12 +297,6 @@ def run():
             "application", "egg.import", eggContent=contents, confirm="egg.import"
         )[0]
         assert updated["id"] == created["id"]
-        call(
-            "application",
-            "egg.deleteByUuid",
-            eggUuid=egg["uuid"],
-            confirm="egg.deleteByUuid",
-        )
         node = call(
             "application",
             "node.create",
@@ -219,6 +332,58 @@ def run():
             "application", "allocation.list", nodeId=node_id, onlyFree=True
         )[0]
         assert int(allocation["port"]) == 25565
+        server = inside(
+            "php",
+            "-r",
+            BOOT + SERVER,
+            data=json.dumps([created["id"], allocation["id"]]),
+        )
+        detail = call("client", "server.get", serverUuid=server)[0]
+        assert "*" in detail["user_permissions"]
+        assert detail["allocations"][0]["id"] == allocation["id"]
+        assert not {"variables", "invocation", "relationships"} & detail.keys()
+        assert call("client", "server.list")[0]["allocations"] == detail["allocations"]
+        backup = call("client", "backup.list", serverUuid=server)[0]
+        assert backup["name"] == "Snapshot" and backup["backup_count"] == 1
+        page = call("client", "backup.list", serverUuid=server, keepPage=True)[0]
+        assert page["meta"]["backup_count"] == 1
+        assert backup == {**page["data"][0]["attributes"], "backup_count": 1}
+        variable = call("client", "startup.listVariables", serverUuid=server)[0]
+        assert variable["docker_images"] == egg["docker_images"]
+        assert (
+            not {
+                "default_value",
+                "server_value",
+                "startup_command",
+                "raw_startup_command",
+            }
+            & variable.keys()
+        )
+        schedule = call("client", "schedule.list", serverUuid=server)[0]
+        assert (
+            schedule["tasks"][0]["action"] == "command"
+            and "payload" not in schedule["tasks"][0]
+        )
+        assert call(
+            "client", "schedule.get", serverUuid=server, scheduleId=str(schedule["id"])
+        ) == [schedule]
+        inside(
+            "php",
+            "-r",
+            BOOT
+            + r"""
+            $server=App\Models\Server::where('uuid',trim(stream_get_contents(STDIN)))->firstOrFail();
+            $server->allocations()->update(['server_id'=>null]);
+            App\Models\Server::whereKey($server->id)->delete();
+        """,
+            data=server,
+        )
+        call(
+            "application",
+            "egg.deleteByUuid",
+            eggUuid=egg["uuid"],
+            confirm="egg.deleteByUuid",
+        )
         call(
             "application",
             "allocation.delete",
@@ -226,7 +391,9 @@ def run():
             allocationId=str(allocation["id"]),
             confirm="allocation.delete",
         )
-        call("application", "node.delete", nodeId=node_id, confirm="node.delete")
+        assert call(
+            "application", "node.delete", nodeId=node_id, confirm="node.delete"
+        ) == [{"success": True, "status": 204}]
         assert call("application", "node.list") == []
         user = call("application", "user.list")[0]
         assert user["username"] == "fixture" and user["external_id"] == "panel-7"
@@ -240,7 +407,8 @@ def run():
         )
         assert call("application", "role.list")
         assert call("application", "webhook.listTypes")[0]["id"]
-        assert call("application", "webhook.listEvents", scope="server")[0]["event"]
+        event = call("application", "webhook.listEvents", scope="server")[0]
+        assert event["event"] and event["scope"] == "server"
         assert call("client", "sshKey.list") == []
         assert call("application", "host.list") == []
         assert call("application", "mount.list") == []

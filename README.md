@@ -1,11 +1,43 @@
 # <img src="icons/pelican.svg" width="32" height="32" alt=""> Pelican Panel for Wormation
 
-**Local preview · 0.3.0.** Two nodes under **Integrations** connect to your
+**Local preview · 0.4.0.** Two nodes under **Integrations** connect to your
 Pelican Panel. The [operation matrix](OPERATIONS.md) lists all 154 routes in
 stock Panel 1.0.1. This preview offers 79 of 85 Application operations and
 59 of 69 Client operations. Use disposable resources with nonsecret data.
 Release is blocked pending protected handling of 16 operations, comparison
 with the requested installation and further live verification.
+
+## Result changes in 0.4.0
+
+**Review downstream mappings before upgrading.** Development links pick up
+the new output on rebuild. Installed workflows pinned to earlier versions
+keep their existing output.
+
+| Operation | Default output |
+|---|---|
+| Client → Server → Get | `allocations` is an array and `user_permissions` lists the caller's permissions. |
+| Client → Schedule → Get or List | Each schedule includes its `tasks` array when Pelican returns it. |
+| Client → Startup → List variables | Each variable includes the available `docker_images`. Startup commands, defaults and server values are omitted. |
+| Client → Backup → List | Each backup includes Pelican's `backup_count` (non-failed backups across pages). |
+| Application → Webhook → List events | Each event includes its `scope`. |
+| Client → Permission → List | One item per name, e.g. `{"permission":"control.start"}`. An empty list produces no items. |
+
+For example, replace `{{ $json.relationships.tasks.data[0].attributes.action }}`
+with `{{ $json.tasks[0].action }}`. Related records are unwrapped recursively.
+An absent related record represented by `null_resource` becomes `null`. If
+the record already has a field such as `node`, it keeps its value and the
+related object stays under `relationships.node`.
+
+**Permission → List** previously returned one `permissions` array. Use
+`{{ $json.permission }}` for a single name. Filter and collect the intended
+names into one array before a subuser write. Connecting the whole list
+directly to a write can cause one request per permission. **Raw data**
+keeps the original array at `body.attributes.permissions`.
+
+Empty HTTP 201 and 204 responses now produce a receipt, for example
+`{"success":true,"status":204}`. HTTP 202 still returns `accepted: true`,
+`status` and `body`; check Pelican for completion. **Raw data** and
+**Keep pagination metadata** retain their existing response structures.
 
 ## Lookup changes in 0.3.0
 
@@ -39,10 +71,8 @@ workflow item. For example, **Node → List** returns one item per node:
 **Breaking change from 0.1.x:** update downstream mappings such as
 `{{ $json.attributes.id }}` to `{{ $json.id }}`. A nested field is now
 `{{ $json.allocated_resources.memory }}`. The outer resource label is
-omitted. Fields inside `attributes`, including `type` and any returned
-relationships, retain their structure after sensitive fields are filtered.
-Pinned 0.1.x packages keep their previous output. Development links pick up
-the new behavior on rebuild.
+omitted. Business fields such as `type` keep their values. See the 0.4.0
+changes above for nested relationships.
 
 ## Set up a connection
 
@@ -148,7 +178,7 @@ to clear the server first. Confirm and check the server status afterwards.
 ## Execution and safety
 
 - Each input can trigger one write. Filter upstream before confirming.
-  Automatic retry is off. A 202 means accepted; a 204 produces `{}`.
+  Automatic retry is off. A 202 means accepted; a 204 produces a success receipt.
   After a lost reply or a 5xx, inspect the target before repeating any write.
   In particular, Panel 1.0.1 returned HTTP 500 for deletion of a role it
   created with the `sanctum` guard. Deletion of a `web` role succeeded.
@@ -208,14 +238,14 @@ sh build.sh
 wasm-tools component wit plugin.wasm
 uv run plugin_lab.py manifest
 uv run plugin_lab.py test cases.py
-bundle=pelican-0.3.0.wormation-plugin
+bundle=pelican-0.4.0.wormation-plugin
 "$WORMATION_SERVER" plugin pack --manifest manifest.toml --component plugin.wasm --output "$bundle"
 python3 verify.py "$bundle"
 ```
 
 Use a fresh output path for pack. The offline checks compare the pinned
 contract digest, two generated forms, routes, manifest, matrix and reviewed
-requests in `wire.jsonl`. After reviewing a change, use
+requests in `wire.jsonl` and response examples in `responses.py`. After reviewing a change, use
 `python3 catalog.py --write` to update generated files. For authorized
 sanitized exports run `python3 extract.py application.json client.json`
 and compare the output with `contracts.jsonl` before updating the pin.
@@ -223,10 +253,13 @@ Keep private documents and credentials outside this repository.
 
 With Docker, `uv run live.py` migrates a network-isolated SQLite Panel 1.0.1,
 re-exports both contracts and routes WASM requests into its Laravel kernel.
-It checks account and infrastructure reads, creates and deletes a node and
-allocation, exercises role changes and round-trips an egg by UUID. It uses
-synthetic accounts and requires no production key. Wings power, deployment
-and backup operations still need live verification.
+It checks response envelopes and simulates documented errors from each export.
+It also exercises account and infrastructure reads, node and allocation
+changes, role changes and an egg round trip by UUID. Seeded database records
+exercise server permissions, allocations, startup images, schedules, tasks
+and backup counts without contacting Wings. The tests use synthetic accounts
+and require no production key. Power, deployment and backup creation and
+restore still need live verification.
 
 `python3 -Bu stock.py "$bundle"` exercises a released worker against isolated
 HTTPS fixtures. `python3 -Bu installed.py "$bundle" --all` checks the actual
