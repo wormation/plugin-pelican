@@ -106,7 +106,8 @@ def respond(method, path, headers, raw):
             return 204, b""
         if expected["key"] in ("file.readText", "egg.export"):
             return 200, b"text"
-        return 200, {"id": 7}
+        record = {"object": expected["key"].split(".")[0], "attributes": {"id": 7}}
+        return 200, {"object": "list", "data": [record]} if expected["list"] else record
     assert method == "GET"
     row = {
         "attributes": {
@@ -313,6 +314,11 @@ def exercise(call):
                 result.get("error"),
             )
             assert key not in json.dumps(result)
+            if row["method"] == "GET" and row["key"] not in (
+                "file.readText",
+                "egg.export",
+            ):
+                assert json.loads(result["itemsJson"]) == [{"id": 7}], row["key"]
             count += 1
             expected = None
         print(surface, count, "installed request checks passed")

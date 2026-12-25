@@ -69,7 +69,7 @@ for line in Path("wire.jsonl").read_text().splitlines():
         result = [{"status": 202, "accepted": True, "body": None}]
     elif status != 204:
         step["json"] = {"object": "list", "data": [record]} if row["list"] else record
-        result = [record]
+        result = [{"id": 42}]
     else:
         result = [{}]
     CASES.append(
@@ -268,13 +268,68 @@ test(
     [{"error": "canary"}],
     {"error": {"contains": "Outcome unknown", "excludes": "canary"}, "requests": 1},
 )
+nodes = [
+    {"id": 1, "name": "North", "allocated_resources": {"memory": 1024}},
+    {"id": 2, "name": "South", "allocated_resources": {"memory": 2048}},
+]
+node_page = {
+    "object": "list",
+    "data": [{"object": "node", "attributes": node} for node in nodes],
+    "meta": {"pagination": {"current_page": 1, "total_pages": 1}},
+}
 test(
-    "raw mode",
+    "node list exposes attributes and keeps input origins",
+    "application",
+    "node.list",
+    {},
+    [{"json": {"data": []}}, {"json": node_page}],
+    {"items": nodes, "origins": [1, 1], "requests": 2},
+    items=[{}, {}],
+)
+test(
+    "raw mode preserves Pelican wrappers",
     "application",
     "node.list",
     {"useRawData": True},
-    [{"json": [], "headers": {"set-cookie": "canary"}}],
-    {"items": [{"status": 200, "headers": {}, "body": []}]},
+    [{"json": node_page, "headers": {"set-cookie": "canary"}}],
+    {"items": [{"status": 200, "headers": {}, "body": node_page}]},
+)
+account = {
+    "uuid": UUID,
+    "type": "player",
+    "relationships": {"roles": {"data": [{"object": "role", "attributes": {"id": 1}}]}},
+}
+test(
+    "single resource keeps business fields and nested relationships",
+    "client",
+    "account.get",
+    {},
+    [{"json": {"object": "user", "attributes": account, "meta": {"source": "test"}}}],
+    {"items": [account]},
+)
+test(
+    "unwrap only resource records in a mixed array",
+    "client",
+    "account.activity",
+    {},
+    [
+        {
+            "json": [
+                {"type": "activity_log", "attributes": {"event": "start"}},
+                {"id": 7, "attributes": {"note": "ordinary field"}},
+                {"attributes": []},
+                None,
+            ]
+        }
+    ],
+    {
+        "items": [
+            {"event": "start"},
+            {"id": 7, "attributes": {"note": "ordinary field"}},
+            {"attributes": []},
+            {"value": None},
+        ]
+    },
 )
 test(
     "collection",
@@ -306,7 +361,7 @@ test(
             }
         }
     ],
-    {"items": [{"attributes": {"container": {"image": "ok"}}}]},
+    {"items": [{"container": {"image": "ok"}}]},
 )
 test(
     "encoded file path",
@@ -338,7 +393,7 @@ pages = [
     {
         "url": BASE + f"/client?page={i}&per_page=25",
         "json": {
-            "data": [{"id": i}],
+            "data": [{"object": "server", "attributes": {"id": i}}],
             "meta": {
                 "pagination": {
                     "current_page": i,
@@ -450,7 +505,7 @@ test(
         "eggId": "2",
         "name": "Demo",
         "environment": {},
-        "allocationId": "{{ $json.attributes.id }}",
+        "allocationId": "{{ $json.id }}",
         "limits": {"cpu": 100, "memory": 512, "disk": 2048, "swap": 0, "io": 500},
         "feature_limits": {"allocations": 1, "databases": 0, "backups": 1},
     },
@@ -475,6 +530,6 @@ test(
         }
     ],
     {"items": [{}]},
-    items=[{"attributes": {"id": 42}}],
+    items=[{"id": 42}],
 )
 cases = CASES

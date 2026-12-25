@@ -137,7 +137,7 @@ def check(call, endpoint, ip, accounts):
             [{}],
         )
         assert result["status"] == "succeeded", result.get("error")
-        assert [r["attributes"]["id"] for r in json.loads(result["itemsJson"])] == list(
+        assert [r["id"] for r in json.loads(result["itemsJson"])] == list(
             range(1, 26 if app else 27)
         )
         assert key not in json.dumps([status, first, second, result])

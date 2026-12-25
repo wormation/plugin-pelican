@@ -135,10 +135,10 @@ def run():
             print(surface, "matches migrated Panel export")
         inside("php", "-r", BOOT + INIT)
         lab.Host = Local
-        assert call("client", "account.get")[0]["attributes"]["username"] == "fixture"
+        assert call("client", "account.get")[0]["username"] == "fixture"
         assert call("client", "server.list") == []
-        assert call("client", "permission.list")[0]["attributes"]["permissions"]
-        assert call("client", "apiKey.list")[0]["attributes"]["identifier"]
+        assert call("client", "permission.list")[0]["permissions"]
+        assert call("client", "apiKey.list")[0]["identifier"]
         assert call("application", "node.list") == []
         egg = {
             "meta": {"version": "PLCN_v3"},
@@ -162,12 +162,9 @@ def run():
             "egg.import",
             eggContent=json.dumps(egg),
             confirm="egg.import",
-        )[0]["attributes"]
+        )[0]
         egg_id = str(created["id"])
-        assert (
-            call("application", "egg.get", eggId=egg_id)[0]["attributes"]["uuid"]
-            == egg["uuid"]
-        )
+        assert call("application", "egg.get", eggId=egg_id)[0]["uuid"] == egg["uuid"]
         assert call("application", "egg.list")
         contents = call("application", "egg.export", eggId=egg_id, format="yaml")[0][
             "value"
@@ -179,7 +176,7 @@ def run():
         )
         updated = call(
             "application", "egg.import", eggContent=contents, confirm="egg.import"
-        )[0]["attributes"]
+        )[0]
         assert updated["id"] == created["id"]
         call(
             "application",
@@ -202,12 +199,14 @@ def run():
             daemon_sftp=2022,
             daemon_listen=8080,
             daemon_connect=8080,
-        )[0]["attributes"]
+        )[0]
         node_id = str(node["id"])
-        assert (
-            call("application", "node.get", nodeId=node_id)[0]["attributes"]["name"]
-            == "Local"
-        )
+        assert call("application", "node.get", nodeId=node_id)[0]["name"] == "Local"
+        listed = call("application", "node.list")
+        raw = call("application", "node.list", useRawData=True)[0]["body"]
+        assert listed == [raw["data"][0]["attributes"]]
+        assert listed[0]["id"] == node["id"] and listed[0]["name"] == "Local"
+        assert call("application", "node.list", keepPage=True) == [raw]
         assert call("application", "node.listDeployable", memory=100, disk=100)
         call(
             "application",
@@ -218,7 +217,7 @@ def run():
         )
         allocation = call(
             "application", "allocation.list", nodeId=node_id, onlyFree=True
-        )[0]["attributes"]
+        )[0]
         assert int(allocation["port"]) == 25565
         call(
             "application",
@@ -229,9 +228,7 @@ def run():
         )
         call("application", "node.delete", nodeId=node_id, confirm="node.delete")
         assert call("application", "node.list") == []
-        assert (
-            call("application", "user.list")[0]["attributes"]["username"] == "fixture"
-        )
+        assert call("application", "user.list")[0]["username"] == "fixture"
         assert call("application", "role.list")
         assert call("application", "webhook.listTypes")[0]["id"]
         assert call("application", "webhook.listEvents", scope="server")[0]["event"]
@@ -241,11 +238,9 @@ def run():
         assert call("application", "server.list") == []
         role = call(
             "application", "role.create", name="ReadOnly", confirm="role.create"
-        )[0]["attributes"]
+        )[0]
         assert (
-            call("application", "role.get", roleId=str(role["id"]))[0]["attributes"][
-                "name"
-            ]
+            call("application", "role.get", roleId=str(role["id"]))[0]["name"]
             == "ReadOnly"
         )
         # Test deletion independently of the guard assigned to API-created roles.
@@ -262,7 +257,7 @@ def run():
                 roleId=str(role["id"]),
                 name="Renamed",
                 confirm="role.update",
-            )[0]["attributes"]["name"]
+            )[0]["name"]
             == "Renamed"
         )
         guard = inside(

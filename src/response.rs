@@ -80,6 +80,22 @@ fn project(v: &mut Value) {
     }
 }
 
+// Unwrap only the outer resource. Nested relationships and business fields
+// (including a resource's own `type`) belong to the returned record.
+fn item(mut row: Value) -> Value {
+    let Some(fields) = row.as_object_mut() else {
+        return json!({"value":row});
+    };
+    if (fields.len() == 1
+        || fields.get("object").is_some_and(Value::is_string)
+        || fields.get("type").is_some_and(Value::is_string))
+        && let Some(attributes) = fields.get_mut("attributes").filter(|v| v.is_object())
+    {
+        return attributes.take();
+    }
+    row
+}
+
 fn failure(response: &HttpResponse) -> String {
     let hint = match response.status {
         400 | 422 => "Check required fields and their formats",
@@ -175,25 +191,17 @@ impl Action<'_> {
                 false,
             ));
         }
-        if !self.page && body["data"].is_array() {
-            body = body["data"].take()
+        if body["data"].is_array() {
+            if self.page {
+                return Ok((vec![body], next));
+            }
+            body = body["data"].take();
         }
         let rows = match body {
             Value::Null => vec![json!({})],
-            Value::Array(rows) => rows,
-            row => vec![row],
+            Value::Array(rows) => rows.into_iter().map(item).collect(),
+            row => vec![item(row)],
         };
-        Ok((
-            rows.into_iter()
-                .map(|row| {
-                    if row.is_object() {
-                        row
-                    } else {
-                        json!({"value":row})
-                    }
-                })
-                .collect(),
-            next,
-        ))
+        Ok((rows, next))
     }
 }

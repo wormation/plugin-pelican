@@ -1,11 +1,28 @@
 # <img src="icons/pelican.svg" width="32" height="32" alt=""> Pelican Panel for Wormation
 
-**Local preview · 0.1.1.** Two nodes under **Integrations** connect to your
+**Local preview · 0.2.0.** Two nodes under **Integrations** connect to your
 Pelican Panel. The [operation matrix](OPERATIONS.md) lists all 154 routes in
 stock Panel 1.0.1. This preview offers 79 of 85 Application operations and
 59 of 69 Client operations. Use disposable resources with nonsecret data.
 Release is blocked pending protected handling of 16 operations, comparison
 with the requested installation and further live verification.
+
+## Result fields in 0.2.0
+
+Both APIs return the contents of each Pelican record's `attributes` as the
+workflow item. For example, **Node → List** returns one item per node:
+
+```json
+{"id": 7, "name": "North", "allocated_resources": {"memory": 1024}}
+```
+
+**Breaking change from 0.1.x:** update downstream mappings such as
+`{{ $json.attributes.id }}` to `{{ $json.id }}`. A nested field is now
+`{{ $json.allocated_resources.memory }}`. The outer resource label is
+omitted. Fields inside `attributes`, including `type` and any returned
+relationships, retain their structure after sensitive fields are filtered.
+Pinned 0.1.x packages keep their previous output. Development links pick up
+the new behavior on rebuild.
 
 ## Set up a connection
 
@@ -59,8 +76,8 @@ the parent first and check the child again after changing the parent.
 Manual values and expressions work without a lookup grant.
 
 Use the full **Server UUID** in Client. For example, after **Server → List**,
-map `{{ $json.attributes.uuid }}` into it. Application uses numeric server
-IDs. Enter one directly or map `{{ $json.attributes.id }}` from a reviewed
+map `{{ $json.uuid }}` into it. Application uses numeric server
+IDs. Enter one directly or map `{{ $json.id }}` from a reviewed
 Application list. Application server responses can contain environment data,
 so there is no server picker there. Webhook IDs are manual for the same
 reason: the source can expose private delivery settings. To select a role
@@ -77,7 +94,7 @@ and the field grant. Discovery, opening and saving do not fetch choices.
 **Find a free allocation.** In Application choose **Node allocation → List**,
 pick the node and enable **Only unassigned allocations**. Check the IP and
 port and filter to exactly one available record before **Server → Create**.
-Map its `{{ $json.attributes.id }}` to **Allocation ID**. Choose a user and
+Map its `{{ $json.id }}` to **Allocation ID**. Choose a user and
 egg, give the server a name and supply the nonsecret environment variables
 required by that egg. Example JSON fields:
 
@@ -118,9 +135,9 @@ to clear the server first. Confirm and check the server status afterwards.
   batches and up to ten pages per input, within 1,024 requests. The default
   is one page of 25 where supported. The maximum page size is 100 (50 for
   backups). Higher page counts fail if more pages remain at the cap.
-  Use **Keep pagination metadata** with one page to drive explicit paging.
-- Each `data` record becomes one item with `object`, `attributes` and any
-  retained relationships. Empty lists emit no items. Root arrays split once;
+  **Keep pagination metadata** returns a page as one item, keeping the
+  original `data` array with its record wrappers and `meta.pagination`.
+- Empty lists emit no items. Plain objects pass through. Root arrays split once;
   scalars use `value`. On selected reads **Raw data (full response)** keeps
   the status, allowed headers and body together. Ordinary HTTP is bounded
   at 2 MiB. Reduce the page size or file size if a request exceeds the limit.
@@ -168,7 +185,7 @@ sh build.sh
 wasm-tools component wit plugin.wasm
 uv run plugin_lab.py manifest
 uv run plugin_lab.py test cases.py
-bundle=pelican-0.1.1.wormation-plugin
+bundle=pelican-0.2.0.wormation-plugin
 "$WORMATION_SERVER" plugin pack --manifest manifest.toml --component plugin.wasm --output "$bundle"
 python3 verify.py "$bundle"
 ```
