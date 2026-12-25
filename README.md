@@ -21,12 +21,21 @@ with the requested installation and further live verification.
    | **Pelican · Application API** | Admin panel → API keys. Use an administrator with only the required resource permissions. | **Node → List**. The credential test also needs node read access. |
    | **Pelican · Client API** | User account → API credentials. Use a user with only the necessary server memberships and permissions. | **Account → Get**. An Application key cannot authenticate this request. |
 
-3. In the corresponding Wormation credential enter **Pelican API base URL**
-   (for example `https://panel.example.org/team/api`) and the API key without
-   `Bearer `. Include your proxy prefix and end with `/api`. Omit `/docs`,
-   `/application`, `/client`, query parameters and fragments. Use simple
-   unescaped path segments. The worker applies the key. The example reaches
-   `/team/api/application/nodes` and `/team/api/client` for the two lists.
+3. Enter the **Pelican Panel URL** you use to open the panel, such as
+   `https://panel.example.org`, and the matching API key without `Bearer `.
+   Include any reverse-proxy prefix. A trailing slash is optional. Omit
+   `/api`, `/application`, `/client`, `/docs`, query parameters and fragments.
+   The plugin adds the API path for the selected node:
+
+   | Panel URL | Application → List nodes | Client → List servers |
+   |---|---|---|
+   | `https://panel.example.org` | `/api/application/nodes` | `/api/client` |
+   | `https://panel.example.org/team/` | `/team/api/application/nodes` | `/team/api/client` |
+
+   **Upgrading from the earlier preview?** Remove the final `/api` from
+   each saved credential before testing the connection or using a lookup.
+   For example, change `https://panel.example.org/team/api` to
+   `https://panel.example.org/team`. The API key stays the same.
 4. Allow the worker's outbound IP in Pelican. Use a trusted TLS certificate.
    Private destinations require administrator approval of the installation
    and tenant network access to the specific address. Explicitly approve
@@ -139,7 +148,7 @@ to clear the server first. Confirm and check the server status afterwards.
   WebSocket tokens. Four webhook routes can disclose existing endpoint
   secrets or headers. These operations are absent from dispatch, including
   saved configurations. Consult [OPERATIONS.md](OPERATIONS.md) for each reason.
-- Check the key type on 401, permissions and allowed IPs on 403, the API root
+- Check the key type on 401, permissions and allowed IPs on 403, the Panel URL
   and IDs on 404, state and locks on 409/423, required fields on 400/422,
   and the retry interval on 429. Use item errors for independent inputs.
   Error messages omit upstream bodies.

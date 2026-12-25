@@ -26,6 +26,14 @@ def check():
     assert manifest["credential_bindings"] == [
         {"type": api, "kinds": ["pelican." + api], "required": True} for api in APIS
     ]
+    assert {c["id"]: c["test_path"] for c in manifest["credential_types"]} == {
+        "application": "/api/application/nodes",
+        "client": "/api/client/account",
+    }
+    for credential in manifest["credential_types"]:
+        url = credential["service_url"]
+        assert url["path"] and url["label"] == "Pelican Panel URL"
+        assert url["placeholder"] == "https://panel.example.org"
     fixtures = {}
     for row in map(json.loads, Path("wire.jsonl").read_text().splitlines()):
         pair = row["api"], row["key"]
@@ -70,7 +78,7 @@ def check():
                     assert name in row["config"], (key, name)
         for name, declaration in form["lookups"].items():
             assert fields[name]["type"] == "string"
-            assert declaration["path"].startswith("/" + api)
+            assert re.fullmatch(f"/api/{api}(/.+)?", declaration["path"])
             assert "password" not in str(declaration)
     assert not fixtures, fixtures.keys()
     print(

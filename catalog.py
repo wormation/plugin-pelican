@@ -319,7 +319,7 @@ def pickers(api):
 
     def add(key, path, label="name", value="id", detail=None, paged=False, **extra):
         routes[key] = {
-            "path": "/" + api + path,
+            "path": f"/api/{api}{path}",
             "items": "/data",
             "label": ["/attributes/" + label],
             "value": "/attributes/" + value,
@@ -354,7 +354,7 @@ def pickers(api):
             ("event", "events", "event"),
         ):
             routes[field] = {
-                "path": f"/application/webhooks/{path}",
+                "path": f"/api/{api}/webhooks/{path}",
                 "items": "/data",
                 "label": ["/label"],
                 "value": "/" + value,
@@ -769,10 +769,10 @@ The [live test](live.py) covers a subset; the remaining rows have fixture eviden
 id = "{api}"
 label = "Pelican {api.title()} API"
 expose = true
-service_url = {{ label = "Pelican API base URL", path = true, placeholder = "https://panel.example.org/team/api", description = "Include any proxy prefix. End with /api, without /application or /client." }}
+service_url = {{ label = "Pelican Panel URL", path = true, placeholder = "https://panel.example.org", description = "Include any proxy prefix. Omit /api, /application, /client and /docs. The plugin adds /api/{api} automatically." }}
 fields = [{{ name = "api_key", label = "{api.title()} API key", secret = true, description = "Enter the scoped key without the Bearer prefix." }}]
 auth = {{ kind = "bearer", token = "api_key" }}
-test_path = "/{api}/{test}"
+test_path = "/api/{api}/{test}"
 
 [[credential_bindings]]
 type = "{api}"

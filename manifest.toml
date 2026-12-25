@@ -12,10 +12,10 @@ kinds = ["pelican.application", "pelican.client"]
 id = "application"
 label = "Pelican Application API"
 expose = true
-service_url = { label = "Pelican API base URL", path = true, placeholder = "https://panel.example.org/team/api", description = "Include any proxy prefix. End with /api, without /application or /client." }
+service_url = { label = "Pelican Panel URL", path = true, placeholder = "https://panel.example.org", description = "Include any proxy prefix. Omit /api, /application, /client and /docs. The plugin adds /api/application automatically." }
 fields = [{ name = "api_key", label = "Application API key", secret = true, description = "Enter the scoped key without the Bearer prefix." }]
 auth = { kind = "bearer", token = "api_key" }
-test_path = "/application/nodes"
+test_path = "/api/application/nodes"
 
 [[credential_bindings]]
 type = "application"
@@ -30,10 +30,10 @@ requires = ["http","expressions","dependent-choices","binary-upload","binary-upl
 id = "client"
 label = "Pelican Client API"
 expose = true
-service_url = { label = "Pelican API base URL", path = true, placeholder = "https://panel.example.org/team/api", description = "Include any proxy prefix. End with /api, without /application or /client." }
+service_url = { label = "Pelican Panel URL", path = true, placeholder = "https://panel.example.org", description = "Include any proxy prefix. Omit /api, /application, /client and /docs. The plugin adds /api/client automatically." }
 fields = [{ name = "api_key", label = "Client API key", secret = true, description = "Enter the scoped key without the Bearer prefix." }]
 auth = { kind = "bearer", token = "api_key" }
-test_path = "/client/account"
+test_path = "/api/client/account"
 
 [[credential_bindings]]
 type = "client"

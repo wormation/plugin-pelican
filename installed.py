@@ -188,7 +188,7 @@ def exercise(call):
             "CredentialService/CreateCredential",
             name="Fixture " + surface,
             type=recipe["id"],
-            fields={"origin": "https://one.example.org/test/api", "api_key": key},
+            fields={"origin": "https://one.example.org/test", "api_key": key},
         )["credential"]["id"]
         schema = json.loads(Path("src/" + surface + ".json").read_text())
         before = len(calls)
@@ -225,9 +225,7 @@ def exercise(call):
             }
             reply = call("PluginService/LookupPluginChoices", **lookup)
             assert reply["choices"][0]["value"] and key not in json.dumps(reply), field
-            assert urlsplit(calls[-1][1]).path == "/test/api" + d["path"].format(
-                **parents
-            )
+            assert urlsplit(calls[-1][1]).path == "/test" + d["path"].format(**parents)
             if field == "event":
                 assert calls[-1][1].endswith("?scope=server")
             if field == "filenamePick":

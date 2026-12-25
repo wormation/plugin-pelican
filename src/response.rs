@@ -85,11 +85,11 @@ fn failure(response: &HttpResponse) -> String {
         400 | 422 => "Check required fields and their formats",
         401 => "Check the selected API type and key",
         403 => "Check key permissions, server membership and allowed IPs",
-        404 => "Check the ID, API root and Panel version",
+        404 => "Check the ID, Pelican Panel URL and Panel version",
         409 | 423 => "Check the current state and locks in Pelican",
         429 => "Rate limited; wait before making another request",
         500..=599 => "Panel unavailable; check the target before repeating a write",
-        _ => "Check the Panel and API base URL",
+        _ => "Check the Pelican Panel URL",
     };
     let mut result = format!("HTTP {}. {hint}", response.status);
     if response.status == 429

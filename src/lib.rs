@@ -241,7 +241,7 @@ mod tests {
         ] {
             for key in keys.split_whitespace() {
                 let config = json!({"resource":key.split_once('.').unwrap().0,"operation":key,
-                    "credential":{"type":kind.split_once('.').unwrap().1,"url":"https://panel.example.org/api","origin":"https://panel.example.org"}});
+                    "credential":{"type":kind.split_once('.').unwrap().1,"url":"https://panel.example.org","origin":"https://panel.example.org"}});
                 assert!(
                     matches!(Action::new(kind,&config,1),Err(msg) if msg=="Unavailable Pelican operation")
                 );

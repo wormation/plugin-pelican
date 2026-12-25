@@ -5,7 +5,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 ORIGIN = "https://panel.example.org"
-BASE = ORIGIN + "/proxy/api"
+PANEL = ORIGIN + "/proxy"
+BASE = PANEL + "/api"
 UUID = "10d7ae03-8fe1-4bdb-93a4-f822c9639c3d"
 CASES = []
 
@@ -20,7 +21,7 @@ def fixture(api, op, config, **kwargs):
         config=settings,
         credential={
             "origin": ORIGIN,
-            "connection": {"type": api, "origin": ORIGIN, "url": BASE + "/"},
+            "connection": {"type": api, "origin": ORIGIN, "url": PANEL + "/"},
         },
         **kwargs,
     )
@@ -111,14 +112,40 @@ def reject(name, api, key, cfg):
     return test(name, api, key, cfg, [], {"error": {}, "requests": 0})
 
 
+for surface, operation, endpoint in (
+    ("application", "node.list", "/api/application/nodes?page=1&per_page=25"),
+    ("client", "server.list", "/api/client?page=1&per_page=25"),
+):
+    for prefix in ("", "/", "/team/pelican", "/team/pelican/"):
+        test(
+            f"{surface} Panel URL {ORIGIN}{prefix}",
+            surface,
+            operation,
+            {},
+            [{"url": ORIGIN + prefix.rstrip("/") + endpoint, "json": {"data": []}}],
+            {"requests": 1, "items": []},
+        )["credential"]["connection"]["url"] = ORIGIN + prefix
+    for suffix in (
+        "/api",
+        "/api/",
+        "/api/application",
+        "/api/client/",
+        "/application",
+        "/client",
+        "/docs",
+    ):
+        case = reject(f"{surface} invalid suffix {suffix}", surface, operation, {})
+        case["credential"]["connection"]["url"] = PANEL + suffix
+        case["expect"]["error"] = {"contains": "Pelican Panel URL"}
+
 for path in (
-    "http://panel.example.org/api",
-    BASE + "/client",
-    BASE + "?a",
-    BASE + "#a",
-    ORIGIN + "/%2f/api",
-    ORIGIN + "/../api",
-    ORIGIN + ".other/api",
+    "http://panel.example.org",
+    PANEL + "?a",
+    PANEL + "#a",
+    ORIGIN + "/%2f/team",
+    ORIGIN + "/../team",
+    ORIGIN + "//team",
+    ORIGIN + ".other/team",
 ):
     reject("bad URL " + path, "application", "node.list", {})["credential"][
         "connection"

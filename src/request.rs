@@ -3,28 +3,34 @@ use super::*;
 // The worker supplies both values. Require an exact origin boundary and an
 // unambiguous prefix; never resolve a leading slash against the origin.
 pub fn root(credential: &Value, api: &str) -> Result<String, String> {
-    let bad = "Choose the matching Pelican API credential with an HTTPS URL ending in /api";
+    let bad = "Choose the matching credential and enter the HTTPS Pelican Panel URL without /api, /application, /client or /docs";
     let origin = credential["origin"].as_str().ok_or(bad)?;
     let authority = origin.strip_prefix("https://").ok_or(bad)?;
     let url = credential["url"].as_str().ok_or(bad)?;
     let url = url.strip_suffix('/').unwrap_or(url);
-    let prefix = url
-        .strip_prefix(origin)
-        .and_then(|p| p.strip_prefix('/'))
-        .ok_or(bad)?;
+    let prefix = url.strip_prefix(origin).ok_or(bad)?;
     if credential["type"] != api
         || authority.is_empty()
         || !authority
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
-        || !url.ends_with("/api")
-        || !prefix
-            .split('/')
-            .all(|segment| valid_segment(segment) && encode(segment) == segment)
     {
         return Err(bad.into());
     }
-    Ok(format!("{url}/{api}"))
+    if !prefix.is_empty() {
+        let path = prefix.strip_prefix('/').ok_or(bad)?;
+        let suffix = path.rsplit('/').next().unwrap_or_default();
+        if ["api", "application", "client", "docs"]
+            .iter()
+            .any(|s| suffix.eq_ignore_ascii_case(s))
+            || !path
+                .split('/')
+                .all(|segment| valid_segment(segment) && encode(segment) == segment)
+        {
+            return Err(bad.into());
+        }
+    }
+    Ok(format!("{url}/api/{api}"))
 }
 
 fn valid_segment(s: &str) -> bool {

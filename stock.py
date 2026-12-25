@@ -30,19 +30,19 @@ const fs=require('node:fs'), https=require('node:https');
 const accounts=JSON.parse(fs.readFileSync('/fixture/accounts.json'));
 https.createServer({key:fs.readFileSync('/fixture/key'),cert:fs.readFileSync('/fixture/cert')},(req,res)=>{
     const url=new URL(req.url,'https://'+req.headers.host);
-    const index=accounts.findIndex(([root,key,api,rotated])=>url.href.startsWith(root+'/'+api) &&
+    const index=accounts.findIndex(([root,key,api,rotated])=>url.href.startsWith(root+'/api/'+api) &&
         [key,rotated].some(token=>req.headers.authorization==='Bearer '+token));
     if(index<0 || req.method!=='GET'){console.log('denied');res.writeHead(403).end();return}
     const path=url.href.slice(accounts[index][0].length).split('?')[0];
     const rotated=req.headers.authorization==='Bearer '+accounts[index][3];
-    if(!url.search && (path==='/application/nodes'||path==='/client/account')){
+    if(!url.search && (path==='/api/application/nodes'||path==='/api/client/account')){
         console.log(index,rotated?'rotated':'test');res.end('{}');return
     }
-    if(path==='/application/nodes/99'){
+    if(path==='/api/application/nodes/99'){
         console.log(index,'redirect');
         res.writeHead(302,{Location:'/outside'}).end();return
     }
-    if(!['/application/nodes','/client'].includes(path)||
+    if(!['/api/application/nodes','/api/client'].includes(path)||
         url.searchParams.get('per_page')!=='25'){console.log('invalid');res.writeHead(400).end();return}
     const page=Number(url.searchParams.get('page'));
     console.log(index,page);
@@ -100,7 +100,7 @@ def check(call, endpoint, ip, accounts):
             "CredentialService/CreateCredential",
             type=recipe["id"],
             name=f"Route {i}",
-            fields={"origin": base + ("/" if not i else ""), "api_key": key},
+            fields={"origin": base + ("/" if i in (0, 5) else ""), "api_key": key},
         )["credential"]["id"]
         if not i:
             assert test()["status"] != "succeeded" and not docker("logs", endpoint)
@@ -189,9 +189,9 @@ with ExitStack() as cleanup:
     accounts = [
         ("https://" + path, secrets.token_hex(24), surface, secrets.token_hex(24))
         for path in (
-            "one.example.org/proxy/api",
-            "one.example.org/team/api",
-            "two.example.org/api",
+            "one.example.org/proxy",
+            "one.example.org/team/pelican",
+            "two.example.org",
         )
         for surface in ("application", "client")
     ]
