@@ -1,0 +1,194 @@
+# Pelican Panel for Wormation
+
+**Local preview · 0.1.0.** Two nodes under **Integrations** connect to your
+Pelican Panel. The [operation matrix](OPERATIONS.md) lists all 154 routes in
+stock Panel 1.0.1. This preview offers 79 of 85 Application operations and
+59 of 69 Client operations. Use disposable resources with nonsecret data.
+Release is blocked pending protected handling of 16 operations, comparison
+with the requested installation and further live verification.
+
+## Set up a connection
+
+1. Use matching Wormation server, worker and editor versions with plugin-v3
+   and declared lookups (0.62.0 or later; tested with the 0.64.0 worker).
+   Review the bundle digest, credential definitions and grants before
+   activation. The standard bundle is unsigned. Respect the tenant's signing
+   policy. Keep old versions available for flows pinned to them.
+2. Create a dedicated key in Pelican. Choose the node and key together:
+
+   | Node | Where to create the key | First test |
+   |---|---|---|
+   | **Pelican · Application API** | Admin panel → API keys. Use an administrator with only the required resource permissions. | **Node → List**. The credential test also needs node read access. |
+   | **Pelican · Client API** | User account → API credentials. Use a user with only the necessary server memberships and permissions. | **Account → Get**. An Application key cannot authenticate this request. |
+
+3. In the corresponding Wormation credential enter **Pelican API base URL**
+   (for example `https://panel.example.org/team/api`) and the API key without
+   `Bearer `. Include your proxy prefix and end with `/api`. Omit `/docs`,
+   `/application`, `/client`, query parameters and fragments. Use simple
+   unescaped path segments. The worker applies the key. The example reaches
+   `/team/api/application/nodes` and `/team/api/client` for the two lists.
+4. Allow the worker's outbound IP in Pelican. Use a trusted TLS certificate.
+   Private destinations require administrator approval of the installation
+   and tenant network access to the specific address. Explicitly approve
+   nonstandard ports. Keep TLS verification enabled. For a redirect, set the
+   final HTTPS address in the credential. The guest validates the suffix
+   before execution; host-managed tests and choices use the stored service
+   path directly, so check the address before saving.
+5. Grant `http`, `expressions` and dependent choices for both nodes. Review
+   `binary-upload` and `binary-upload-form-data` for Application imports,
+   `batch` and `paged-reads` for Client, and each `choices:<field>` separately.
+   Only grant access to sources whose complete response is safe for the worker.
+   A successful connection test does not grant further access in Pelican.
+
+## Choose a target
+
+Choose **Resource**, then **Operation**. Use **Look up** to search with the
+selected credential. Check the ID or port when labels match. Each request
+reads one page; request the next page explicitly. Search is local to the
+returned records. A short list can be incomplete. For child choices select
+the parent first and check the child again after changing the parent.
+Manual values and expressions work without a lookup grant.
+
+Use the full **Server UUID** in Client. For example, after **Server → List**,
+map `{{ $json.attributes.uuid }}` into it. Application uses numeric server
+IDs. Enter one directly or map `{{ $json.attributes.id }}` from a reviewed
+Application list. Application server responses can contain environment data,
+so there is no server picker there. Webhook IDs are manual for the same
+reason: the source can expose private delivery settings. To select a role
+or event use the single picker **or** a JSON array, never both.
+
+In MCP, describe the node with its resource and operation first. Ask the
+user for fresh consent before each `lookup_plugin_choices` call, including
+continuations. Pass the pinned kind, flow ID, credential ID, field and
+literal `lookupParents` values. It requires `flows:write`, `credentials:read`
+and the field grant. Discovery, opening and saving do not fetch choices.
+
+## Three example flows
+
+**Find a free allocation.** In Application choose **Node allocation → List**,
+pick the node and enable **Only unassigned allocations**. Check the IP and
+port and filter to exactly one available record before **Server → Create**.
+Map its `{{ $json.attributes.id }}` to **Allocation ID**. Choose a user and
+egg, give the server a name and supply the nonsecret environment variables
+required by that egg. Example JSON fields:
+
+| Field | Example |
+|---|---|
+| Limits | `{"memory":1024,"disk":4096,"swap":0,"io":500,"cpu":100}` |
+| Feature limits | `{"databases":0,"allocations":1,"backups":2}` |
+| Environment | `{"MOTD":"Practice server"}` |
+
+Memory and disk use MiB; 100 CPU means one core. For automatic placement
+leave both allocation inputs blank and set **Deploy** to
+`{"dedicated_ip":false,"tags":[],"port_range":[]}`. Pelican rechecks
+availability. A conflicting allocation can already have been taken.
+
+**Restart a server.** In Client choose **Server → Get resources**. Check the
+current state. On the branch that needs a restart, use **Server → Power**
+with the same UUID, select **Restart**, check the target and confirm. **Stop**
+requests a clean shutdown. **Kill** terminates immediately. Check resources
+again in a later step to verify the result.
+
+**Restore a backup.** Choose **Backup → List** for the selected server.
+Check the backup UUID, successful completion and lock state with **Get**.
+**Toggle lock** inverts the current state; repeating it reverses the action.
+In **Restore**, select the server and backup again. Restoring can overwrite
+files. Enable **Delete existing files before restore** only if you intend
+to clear the server first. Confirm and check the server status afterwards.
+
+## Execution and safety
+
+- Each input can trigger one write. Filter upstream before confirming.
+  Automatic retry is off. A 202 means accepted; a 204 produces `{}`.
+  After a lost reply or a 5xx, inspect the target before repeating any write.
+  In particular, Panel 1.0.1 returned HTTP 500 for deletion of a role it
+  created with the `sanctum` guard. Deletion of a `web` role succeeded.
+- Application supports at most 16 inputs per execution because the host
+  disallows batching with uploads. Split larger lists upstream and run each
+  group separately. Application reads one requested page. Client accepts
+  batches and up to ten pages per input, within 1,024 requests. The default
+  is one page of 25 where supported. The maximum page size is 100 (50 for
+  backups). Higher page counts fail if more pages remain at the cap.
+  Use **Keep pagination metadata** with one page to drive explicit paging.
+- Each `data` record becomes one item with `object`, `attributes` and any
+  retained relationships. Empty lists emit no items. Root arrays split once;
+  scalars use `value`. On selected reads **Raw data (full response)** keeps
+  the status, allowed headers and body together. Ordinary HTTP is bounded
+  at 2 MiB. Reduce the page size or file size if a request exceeds the limit.
+- **File → Read text / Write text** use UTF-8. Enter a full path or choose
+  a directory followed by one file name. Writing empty content clears the
+  file. **Panel plugin → Import file** requires an upstream run-local
+  `binary.id` and the archive name. The worker frames one `plugin` part.
+  Import can replace code. Egg import accepts raw YAML or JSON; a matching
+  UUID replaces the egg. Check the source before importing. Pull, URL import
+  and webhook delivery run from Pelican. Provide only trusted public HTTPS
+  names without credentials or query strings; verify DNS and destination
+  policy separately. Slash-bearing SSH fingerprints cannot be sent.
+- Use invitation-only user creation, passwordless database host creation
+  and updates that leave existing secrets unchanged. No arbitrary request
+  headers, daemon configuration overrides or password includes are offered.
+  Do not put secrets into files, commands, URLs, variables, egg definitions,
+  tasks, JSON, expressions or workflow items. Some responses can contain
+  operator-provided secrets. Server environment and startup values, task
+  payloads and private delivery details are omitted on relevant outputs;
+  this does **not** prevent the guest receiving the original HTTP response.
+  Restrict Client server lookups to accounts without `startup.read`. Use
+  only reviewed nonsecret schedules, servers, files and eggs in this preview.
+- The host's protected HTTP profiles cannot handle Pelican passwords, Hub
+  keys, issued keys, database passwords, daemon tokens, signed URLs or
+  WebSocket tokens. Four webhook routes can disclose existing endpoint
+  secrets or headers. These operations are absent from dispatch, including
+  saved configurations. Consult [OPERATIONS.md](OPERATIONS.md) for each reason.
+- Check the key type on 401, permissions and allowed IPs on 403, the API root
+  and IDs on 404, state and locks on 409/423, required fields on 400/422,
+  and the retry interval on 429. Use item errors for independent inputs.
+  Error messages omit upstream bodies.
+
+## Build and verification
+
+Use Rust with `wasm32-unknown-unknown`, `wasm-tools`, Python 3.11+, `uv`
+and a compatible Wormation CLI. Run from this checkout:
+
+```sh
+export WORMATION_SERVER="$PWD/../../wormation/target/debug/wormation-server"
+python3 check.py
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+sh build.sh
+wasm-tools component wit plugin.wasm
+uv run plugin_lab.py manifest
+uv run plugin_lab.py test cases.py
+bundle=pelican-0.1.0.wormation-plugin
+"$WORMATION_SERVER" plugin pack --manifest manifest.toml --component plugin.wasm --output "$bundle"
+python3 verify.py "$bundle"
+```
+
+Use a fresh output path for pack. The offline checks compare the pinned
+contract digest, two generated forms, routes, manifest, matrix and reviewed
+requests in `wire.jsonl`. After reviewing a change, use
+`python3 catalog.py --write` to update generated files. For authorized
+sanitized exports run `python3 extract.py application.json client.json`
+and compare the output with `contracts.jsonl` before updating the pin.
+Keep private documents and credentials outside this repository.
+
+With Docker, `uv run live.py` migrates a network-isolated SQLite Panel 1.0.1,
+re-exports both contracts and routes WASM requests into its Laravel kernel.
+It checks account and infrastructure reads, creates and deletes a node and
+allocation, exercises role changes and round-trips an egg by UUID. It uses
+synthetic accounts and requires no production key. Wings power, deployment
+and backup operations still need live verification.
+
+`python3 -Bu stock.py "$bundle"` exercises a released worker against isolated
+HTTPS fixtures. `python3 -Bu installed.py "$bundle" --all` checks the actual
+bundle against the loopback test worker for all selectable routes and lookups,
+including upload framing. These need the core checkout, local server, Buf
+and fixture tools described in [CI](.github/workflows/ci.yml). Add `--ui`
+with Playwright and a current Admin UI build (`--dist PATH` to override).
+These fixtures prove transport and editor behavior independently of Pelican.
+
+For GitHub, use `wormation/plugin-pelican`, topic `wormation-plugin`, protected
+`v*` tags matching the manifest, and the pinned Wormation release workflow.
+`python3 check.py --release` intentionally fails until the remaining plan 402
+requirements are reviewed and resolved. CI has read-only access. Only the
+publication job requests write permission.

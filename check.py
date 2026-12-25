@@ -1,0 +1,90 @@
+"""Offline contract checks. No schema download, credentials or tenant required."""
+
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+from catalog import APIS, BLOCKED, catalog, generate
+
+
+def check():
+    for path, content in generate():
+        assert Path(path).read_text() == content, f"Regenerate {path}"
+    manifest = tomllib.loads(Path("manifest.toml").read_text())
+    assert manifest["kinds"] == ["pelican." + api for api in APIS]
+    assert (
+        manifest["version"]
+        == tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+    )
+    assert (
+        manifest["hosts"] == []
+        and manifest["hosts_from_credentials"]
+        and manifest["tenant_hosts"]
+    )
+    assert manifest["credential_bindings"] == [
+        {"type": api, "kinds": ["pelican." + api], "required": True} for api in APIS
+    ]
+    fixtures = {}
+    for row in map(json.loads, Path("wire.jsonl").read_text().splitlines()):
+        pair = row["api"], row["key"]
+        assert pair not in fixtures, pair
+        fixtures[pair] = row
+    for api in APIS:
+        form = json.loads(Path(f"src/{api}.json").read_text())
+        fields = {f["name"]: f for f in form["fields"]}
+        assert len(fields) == len(form["fields"])
+        assert (
+            not {"credential", "headers", "api_key", "password", "baseUrl"}
+            & fields.keys()
+        )
+        actions = list(catalog(api))
+        assert len(actions) == len(dict(actions))
+        options = fields["operation"]["options"]
+        assert [o["value"] for o in options] == [
+            k for k, v in actions if not v["blocked"]
+        ]
+        assert dict(actions)[fields["operation"]["default"]]["method"] == "GET"
+        assert {k for k, v in actions if v["blocked"]} == BLOCKED[api].keys()
+        for key, action in actions:
+            if action["blocked"]:
+                continue
+            row = fixtures.pop((api, key))
+            assert row["method"] == action["method"]
+            pattern = re.sub(
+                r"\{\w+\}",
+                "[^/]+",
+                action["path"].replace("{force}", "force").rstrip("/"),
+            )
+            assert re.fullmatch(pattern, row["url"].split("?")[0]), key
+            assert action["confirm"] == (row["config"].get("confirm") == key), key
+            if action["confirm"]:
+                confirm = fields["confirm_" + key.replace(".", "_")]
+                assert confirm["confirmationFor"] == "operation" and confirm["showIf"][
+                    "operation"
+                ] == [key]
+            for name, location, wire, typ, required in action["fields"]:
+                assert key in fields[name]["showIf"]["operation"]
+                if required:
+                    assert name in row["config"], (key, name)
+        for name, declaration in form["lookups"].items():
+            assert fields[name]["type"] == "string"
+            assert declaration["path"].startswith("/" + api)
+            assert "password" not in str(declaration)
+    assert not fixtures, fixtures.keys()
+    print(
+        "All 154 route contracts accounted for. Selectable actions have unique request fixtures."
+    )
+    if "--release" in sys.argv:
+        if any(BLOCKED.values()):
+            sys.exit(
+                "Release blocked: unresolved sensitive operations. See OPERATIONS.md."
+            )
+        sys.exit(
+            "Release blocked pending review of both instance exports and live acceptance (plan 402)."
+        )
+
+
+if __name__ == "__main__":
+    check()
